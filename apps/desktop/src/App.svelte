@@ -1,9 +1,13 @@
 <script lang="ts">
-  import { loadTrack, openFolder, pickFolder, pickTracks, save, type LatLon, type Photo, type Progress, type TrackPoint } from './api';
+  import { ask, loadTrack, openFolder, pickFolder, pickTracks, save, type LatLon, type Photo, type Place, type Progress, type TrackPoint } from './api';
   import { aim, formatDirection } from './geo';
   import Areas from './Areas.svelte';
   import { layout } from './layout.svelte';
+  import Favorites from './Favorites.svelte';
+  import Help from './Help.svelte';
   import Map from './Map.svelte';
+  import MapStyle from './MapStyle.svelte';
+  import Search from './Search.svelte';
   import Match from './Match.svelte';
   import Thumb from './Thumb.svelte';
   import Divider from './Divider.svelte';
@@ -14,6 +18,8 @@
   let photos = $state.raw<Photo[]>([]);
   let folder = $state('');
   let selected = $state.raw<string[]>([]);
+  // The photo clicked last without Shift, where a range starts.
+  let anchor = '';
   let pending = $state.raw<Pending>({});
   let past = $state.raw<Pending[]>([]);
   // Every marker position so far, for Previous and Next. `ele` is set if it came from a photo.
@@ -24,12 +30,15 @@
   let showPhotos = $state(true);
   let showDirection = $state(true);
   let showDirections = $state(true);
+  let showFavorites = $state(false);
   let aiming = $state(false);
   let onlyUnplaced = $state(false);
   let busy = $state('');
   let progress = $state.raw<Progress | null>(null);
   let message = $state('');
   let reviewing = $state(false);
+  let help = $state(''); // the open help topic
+  let styling = $state(false);
   let matching = $state.raw<{ track: TrackPoint[]; names: string } | null>(null);
   let saves = $state(0);
   let map: Map;
@@ -84,7 +93,7 @@
   }
 
   async function choose() {
-    if (changes.length && !confirm('Discard the unsaved changes?')) return;
+    if (changes.length && !(await ask('Discard the unsaved changes?', 'Discard'))) return;
     const picked = await pickFolder();
     if (!picked) return;
     busy = 'Reading photos…';
@@ -115,9 +124,21 @@
 
   function pick(path: string, more: boolean) {
     aiming = false;
+    anchor = path;
     if (!more) selected = [path];
     else if (selected.includes(path)) selected = selected.filter((p) => p !== path);
     else selected = [...selected, path];
+  }
+
+  // Selects every listed photo from the anchor to this one, which comes last and so becomes the focused photo.
+  function pickRange(path: string, more: boolean) {
+    const paths = shown.filter((p) => listed.has(p.path)).map((p) => p.path);
+    const from = paths.indexOf(anchor);
+    if (from < 0) return pick(path, more);
+    aiming = false;
+    const to = paths.indexOf(path);
+    const range = from <= to ? paths.slice(from, to + 1) : paths.slice(to, from + 1).reverse();
+    selected = more ? [...selected.filter((p) => !range.includes(p)), ...range] : range;
   }
 
   function pickOnMap(path: string, more: boolean) {
@@ -133,6 +154,16 @@
     trail = [...trail.slice(0, step + 1), { at, ele }];
     step = trail.length - 1;
     showMarker = true;
+  }
+
+  function visit({ at, ele }: { at: LatLon; ele: number | null }) {
+    place(at, ele);
+    map.show({ at });
+  }
+
+  function found(result: Place) {
+    place(result.at);
+    map.show(result);
   }
 
   function assign() {
@@ -191,6 +222,18 @@
     past = past.slice(0, -1);
   }
 
+  function openHelp() {
+    const searching = document.activeElement?.closest('.search');
+    help = matching ? 'track' : styling ? 'style' : reviewing ? 'save' : searching ? 'search' : aiming ? 'direction' : 'start';
+  }
+
+  function key(e: KeyboardEvent) {
+    if (e.key === 'Escape') aiming = false;
+    if (e.key !== 'F1') return;
+    e.preventDefault();
+    if (!help) openHelp();
+  }
+
   async function review() {
     reviewing = true;
     requestAnimationFrame(() => dialog?.showModal());
@@ -231,7 +274,7 @@
   }
 </script>
 
-<svelte:window onkeydown={(e) => e.key === 'Escape' && (aiming = false)} />
+<svelte:window onkeydown={key} />
 
 <div class="app" inert={!!busy} style:--side="{side}px">
   <header>
@@ -242,6 +285,7 @@
       Match {selected.length ? `${toMatch.length} selected` : 'all'} to a track
     </button>
     <button onclick={choose}>Open folder</button>
+    <button title="F1" onclick={openHelp}>Help</button>
   </header>
 
   <aside aria-label="Photos" bind:this={list}>
@@ -258,7 +302,7 @@
             class="photo"
             data-path={p.path}
             aria-pressed={selected.includes(p.path)}
-            onclick={(e) => pick(p.path, e.ctrlKey || e.metaKey || e.shiftKey)}
+            onclick={(e) => (e.shiftKey ? pickRange : pick)(p.path, e.ctrlKey || e.metaKey)}
           >
             <Thumb path={p.path} />
             <span class="name">{p.name}</span>
@@ -284,6 +328,7 @@
       </button>
       <button disabled={step <= 0} onclick={() => { step -= 1; showMarker = true; }}>Previous</button>
       <button disabled={step >= trail.length - 1} onclick={() => { step += 1; showMarker = true; }}>Next</button>
+      <button aria-pressed={showFavorites} onclick={() => { showFavorites = !showFavorites; aiming = false; }}>Favorites</button>
       <span class="gap"></span>
       <button aria-pressed={showDirection} onclick={() => (showDirection = !showDirection)}>Direction</button>
       <button aria-pressed={showDirections} disabled={!showPhotos} onclick={() => (showDirections = !showDirections)}>All directions</button>
@@ -292,6 +337,8 @@
       <button aria-pressed={showPhotos} onclick={() => (showPhotos = !showPhotos)}>Photo positions</button>
       <button onclick={() => map.fit()}>Zoom to all</button>
       <button disabled={!selected.length} onclick={() => map.fit(selected)}>Zoom to selection</button>
+      <span class="gap"></span>
+      <button onclick={() => (styling = true)}>Map style</button>
     </div>
     <Areas photo={focused && { ...focused, ele: pending[focused.path]?.ele ?? focused.ele }} {saves}>
       <div class="canvas">
@@ -299,6 +346,8 @@
           bind:this={map} photos={shown} {selected} {marker} {showPhotos} {showDirection} {showDirections} {aiming}
           onplace={click} onpick={pickOnMap} onview={(path, view) => setView([path], view)}
         />
+        <Search onfound={found} />
+        {#if showFavorites && !aiming}<Favorites marker={marker && trail[step]} onpick={visit} />{/if}
         <p class="hint" aria-live="polite">{hint}</p>
       </div>
     </Areas>
@@ -316,7 +365,15 @@
 </div>
 
 {#if matching}
-  <Match photos={toMatch} {...matching} onapply={applyMatch} onclose={() => (matching = null)} />
+  <Match photos={toMatch} {...matching} onapply={applyMatch} onhelp={openHelp} onclose={() => (matching = null)} />
+{/if}
+
+{#if styling}
+  <MapStyle onclose={() => (styling = false)} />
+{/if}
+
+{#if help}
+  <Help bind:topic={help} onclose={() => (help = '')} />
 {/if}
 
 {#if reviewing}
@@ -330,7 +387,7 @@
         {/each}
       </tbody>
     </table>
-    <p>The first original of each file is kept as <code>name_original</code>. An altitude already in a photo stays unless you matched it to a track or took the marker from another photo.</p>
+    <p>The first original of each file is kept as <code>name_original</code>. An altitude already in a photo stays unless you matched it to a track or took the marker from another photo or a favorite.</p>
     <div class="actions">
       <button onclick={() => dialog?.close()}>Cancel</button>
       <button class="primary" onclick={write}>Save</button>
@@ -344,6 +401,9 @@
     :global(:root) { --paper: #0f1d1a; --panel: #182925; --ink: #e4eee9; --muted: #a5bab2; --line: #35504a; --accent: #84d6ba; --on: #0b2a22; --warn: #4b3412; --warnink: #ffd394; --sel: #ff7dbb; }
   }
   :global(body) { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.4 system-ui, sans-serif; }
+  /* The locked app ignores the mouse, so the page behind it shows the cursor. */
+  :global(body:has(.app[inert])) { cursor: wait; }
+  :global(dialog) { cursor: auto; }
   .app { display: grid; grid-template: 'head head head' auto 'side split main' minmax(0, 1fr) 'foot foot foot' auto / var(--side) 10px minmax(0, 1fr); height: 100vh; }
   header, footer { display: flex; align-items: center; gap: 12px; padding: 8px 16px; }
   header { grid-area: head; }
@@ -362,7 +422,7 @@
   .toolbar { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 8px; background: var(--panel); }
   .gap { width: 12px; }
   .canvas { position: relative; flex: 1; }
-  .hint { position: absolute; left: 14px; top: 14px; margin: 0; max-width: 70%; padding: 10px 14px; border-radius: 6px; background: var(--ink); color: var(--panel); font-weight: 600; pointer-events: none; }
+  .hint { position: absolute; left: 10px; top: 66px; margin: 0; max-width: 70%; padding: 10px 14px; border-radius: 6px; background: var(--ink); color: var(--panel); font-weight: 600; pointer-events: none; }
   .hint:empty { display: none; }
   button { min-height: 36px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
   button:hover:not(:disabled) { background: var(--line); }
@@ -372,7 +432,7 @@
   .assign, .assign:hover:not(:disabled) { background: var(--pin); color: #fff; }
   .primary, .primary:hover:not(:disabled) { background: var(--accent); color: var(--on); }
   li { min-width: 0; } /* Long file names must not widen a column and push photos out of the list. */
-  .photo { scroll-margin: 10px; display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 3px; text-align: left; font-weight: 400; font-size: 13px; }
+  .photo { -webkit-user-select: none; user-select: none; scroll-margin: 10px; display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 3px; text-align: left; font-weight: 400; font-size: 13px; }
   .photo[aria-pressed='true'] { outline: 3px solid var(--sel); background: transparent; }
   .name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .tag { color: var(--muted); }

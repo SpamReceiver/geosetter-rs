@@ -47,10 +47,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
-    steps:
+    steps: &test-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -68,18 +68,50 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
 
+  # On its own, because GitHub often has no macOS machine for it; "CI passed" then goes on without it.
+  test-macos:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps: *test-steps
+
   # The branch rule on main requires only this job, so jobs can be added or renamed freely.
   ci-passed:
     name: CI passed
     if: always()
     needs: [format, oldest-rust, test]
     runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions: {}
+    timeout-minutes: 40
+    permissions:
+      actions: read # look up the macOS job
     steps:
-      - name: Every job must have succeeded
+      - name: Every other job must have succeeded
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
           echo "$RESULTS"
           for result in $RESULTS; do [ "$result" = success ]; done
+      - name: The macOS tests must have succeeded, unless they got no machine
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOBS: repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/jobs?per_page=100
+        run: |
+          not_tested() {
+            echo "::warning title=macOS not tested::GitHub had no macOS machine, so these changes were not tested on macOS."
+            echo "**macOS was not tested:** GitHub had no machine for it." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          }
+          # The other jobs are done by now, so the macOS job has already waited as long as they took.
+          deadline=$((SECONDS + 180))
+          while true; do
+            job=$(gh api "$JOBS" --jq '.jobs[] | select(.name | endswith("test-macos")) | "\(.status) \(.conclusion) \(.steps | length)"') || job=
+            echo "status, result, steps: ${job:-unknown}"
+            case "$job" in
+              "completed success "*) exit 0 ;;
+              "completed cancelled 0") not_tested ;; # GitHub gave up looking for a machine
+              completed*) echo "::error::The macOS tests did not pass."; exit 1 ;;
+              in_progress*) ;; # it has a machine, so its result counts
+              queued*) [ "$SECONDS" -lt "$deadline" ] || not_tested ;;
+              *) [ "$SECONDS" -lt "$deadline" ] || { echo "::error::Cannot tell how the macOS tests went."; exit 1; } ;;
+            esac
+            sleep 15
+          done

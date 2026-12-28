@@ -1,16 +1,18 @@
 // No console window next to the app on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod place;
 mod thumb;
 
 use geosetter_core::{
     exif,
     track::{self, Point},
 };
+use place::{Finder, Place};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Mutex, OnceLock, PoisonError, RwLock};
 use tauri::{
     ipc::{Channel, Response},
     State,
@@ -36,6 +38,20 @@ fn exiftool() -> &'static str {
 /// The photos of the open folder. The window can only touch these.
 #[derive(Default)]
 struct Opened(Mutex<HashSet<PathBuf>>);
+
+/// Reading a photo keeps Windows from replacing it, so saving waits until nothing is read.
+/// Readers share the lock; it guards files, not data, so a panic elsewhere does not matter.
+static FILES: RwLock<()> = RwLock::new(());
+
+fn reading<T>(work: impl FnOnce() -> T) -> T {
+    let _guard = FILES.read().unwrap_or_else(PoisonError::into_inner);
+    work()
+}
+
+fn writing<T>(work: impl FnOnce() -> T) -> T {
+    let _guard = FILES.write().unwrap_or_else(PoisonError::into_inner);
+    work()
+}
 
 /// The points of the track files opened last, sorted by time.
 #[derive(Default)]
@@ -200,7 +216,7 @@ fn open_folder(
     opened: State<Opened>,
 ) -> Result<Vec<Photo>, String> {
     let paths = list(&folder).map_err(|e| format!("cannot read the folder: {e}"))?;
-    let photos = each(paths, to_window(progress), read);
+    let photos = each(paths, to_window(progress), |p| reading(|| read(p)));
     // A missing ExifTool fails for every file; say so once.
     if let Some(e) = photos.first().and_then(|p| p.error.as_ref()) {
         if e.starts_with("cannot start") {
@@ -214,21 +230,21 @@ fn open_folder(
 #[tauri::command(async)]
 fn thumbnail(path: PathBuf, opened: State<Opened>) -> Result<Option<String>, String> {
     known(&opened, &path)?;
-    thumb::jpeg(exiftool(), &path).map_err(|e| format!("{e:#}"))
+    reading(|| thumb::jpeg(exiftool(), &path)).map_err(|e| format!("{e:#}"))
 }
 
 /// The bytes of a JPEG; none if the photo has no preview.
 #[tauri::command(async)]
 fn preview(path: PathBuf, opened: State<Opened>) -> Result<Response, String> {
     known(&opened, &path)?;
-    let jpeg = exif::preview(exiftool(), &path).map_err(|e| format!("{e:#}"))?;
+    let jpeg = reading(|| exif::preview(exiftool(), &path)).map_err(|e| format!("{e:#}"))?;
     Ok(Response::new(jpeg.unwrap_or_default()))
 }
 
 #[tauri::command(async)]
 fn metadata(path: PathBuf, opened: State<Opened>) -> Result<BTreeMap<String, String>, String> {
     known(&opened, &path)?;
-    exif::metadata(exiftool(), &path).map_err(|e| format!("{e:#}"))
+    reading(|| exif::metadata(exiftool(), &path)).map_err(|e| format!("{e:#}"))
 }
 
 fn write(change: &Change) -> Result<(), String> {
@@ -262,7 +278,9 @@ fn write(change: &Change) -> Result<(), String> {
 #[tauri::command(async)]
 fn save(changes: Vec<Change>, progress: Channel<Progress>, opened: State<Opened>) -> Vec<Saved> {
     each(changes, to_window(progress), |c| Saved {
-        error: known(&opened, &c.path).and_then(|()| write(&c)).err(),
+        error: known(&opened, &c.path)
+            .and_then(|()| writing(|| write(&c)))
+            .err(),
         path: c.path,
     })
 }
@@ -332,11 +350,25 @@ fn track_time_at(
     Ok(track::time_at(&points, at, near, max_gap).map(|(time, metres)| Pass { time, metres }))
 }
 
+/// Looks up coordinates, a place or an address. Only the text is sent, and only for places and addresses.
+#[tauri::command(async)]
+fn find_place(
+    text: String,
+    service: String,
+    language: String,
+    finder: State<Finder>,
+) -> Result<Vec<Place>, String> {
+    finder
+        .find(&text, &service, &language)
+        .map_err(|e| format!("{e:#}"))
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(Opened::default())
         .manage(Track::default())
+        .manage(Finder::default())
         .invoke_handler(tauri::generate_handler![
             open_folder,
             thumbnail,
@@ -345,7 +377,8 @@ fn main() {
             save,
             load_track,
             match_track,
-            track_time_at
+            track_time_at,
+            find_place
         ])
         .run(tauri::generate_context!())
         .expect("cannot start the window");

@@ -1,5 +1,5 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
-import { open } from '@tauri-apps/plugin-dialog';
+import { confirm, open } from '@tauri-apps/plugin-dialog';
 
 export type LatLon = [number, number];
 export type Photo = {
@@ -31,6 +31,9 @@ export type Shot = { path: string; taken: string | null; zone: string | null };
 export type Match = { path: string; time: number | null; position: LatLon | null; ele: number | null };
 export type Pass = { time: number; metres: number };
 
+/** `address` is empty for coordinates; `area` is the south, north, west and east edge. */
+export type Place = { name: string; address: string; at: LatLon; area: [number, number, number, number] | null };
+
 /** Photos done so far and photos in total. */
 export type Progress = [number, number];
 type OnProgress = (progress: Progress) => void;
@@ -42,6 +45,8 @@ export async function pickTracks(): Promise<string[] | null> {
   const extensions = ['gpx', 'kml', 'json', 'geojson', 'csv'];
   return open({ multiple: true, filters: [{ name: 'GPS tracks', extensions }] });
 }
+/** Not `window.confirm`: Tauri replaces it with one that returns a promise, which always counts as yes. */
+export const ask = (question: string, okLabel: string) => confirm(question, { title: 'geosetter-rs', kind: 'warning', okLabel });
 export const openFolder = (folder: string, onProgress: OnProgress) =>
   invoke<Photo[]>('open_folder', { folder, progress: new Channel(onProgress) });
 export const thumbnail = (path: string) => invoke<string | null>('thumbnail', { path });
@@ -56,3 +61,6 @@ export const matchTrack = (shots: Shot[], correction: number, maxGap: number) =>
   invoke<Match[]>('match_track', { shots, correction, maxGap });
 export const trackTimeAt = (at: LatLon, near: number, maxGap: number) =>
   invoke<Pass | null>('track_time_at', { at, near, maxGap });
+/** Sends `text` to the service, unless it holds coordinates. `language` stays here and picks among the names found. */
+export const findPlace = (text: string, service: string, language: string) =>
+  invoke<Place[]>('find_place', { text, service, language });
