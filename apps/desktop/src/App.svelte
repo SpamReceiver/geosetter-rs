@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { loadTrack, openFolder, pickFolder, pickTracks, save, type LatLon, type Photo, type TrackPoint } from './api';
+  import { loadTrack, openFolder, pickFolder, pickTracks, save, type LatLon, type Photo, type Progress, type TrackPoint } from './api';
   import { aim, formatDirection } from './geo';
   import Map from './Map.svelte';
   import Match from './Match.svelte';
@@ -22,6 +22,7 @@
   let showDirections = $state(true);
   let aiming = $state(false);
   let busy = $state('');
+  let progress = $state.raw<Progress | null>(null);
   let message = $state('');
   let reviewing = $state(false);
   let matching = $state.raw<{ track: TrackPoint[]; names: string } | null>(null);
@@ -66,6 +67,11 @@
 
   const format = (at: LatLon | null) => (at ? `${at[0].toFixed(5)}, ${at[1].toFixed(5)}` : 'Not set');
 
+  // A report can arrive after the work has ended; it must not bring the bar back.
+  function report(p: Progress) {
+    if (busy) progress = p;
+  }
+
   async function choose() {
     if (changes.length && !confirm('Discard the unsaved changes?')) return;
     const picked = await pickFolder();
@@ -73,7 +79,7 @@
     busy = 'Reading photos…';
     message = '';
     try {
-      photos = await openFolder(picked);
+      photos = await openFolder(picked, report);
       folder = picked;
       selected = [];
       pending = {};
@@ -86,6 +92,7 @@
       message = String(e);
     } finally {
       busy = '';
+      progress = null;
     }
   }
 
@@ -172,6 +179,7 @@
           const { at = null, ele = null } = pending[p.path];
           return { path: p.path, position: at, ele, direction: p.turned };
         }),
+        report,
       );
       const done = new Set(results.filter((r) => !r.error).map((r) => r.path));
       const written = new globalThis.Map(changes.filter((p) => done.has(p.path)).map((p) => [p.path, p]));
@@ -191,6 +199,7 @@
       message = String(e);
     } finally {
       busy = '';
+      progress = null;
     }
   }
 </script>
@@ -266,6 +275,10 @@
 
   <footer>
     <p aria-live="polite">{busy || message || (changes.length ? `${changes.length} with unsaved changes` : 'No unsaved changes')}</p>
+    {#if progress?.[1]}
+      <span class="count">{progress[0]} of {progress[1]}</span>
+      <progress aria-label={busy} value={progress[0]} max={progress[1]}></progress>
+    {/if}
     <button disabled={!past.length} onclick={undo}>Undo last change</button>
     <button class="primary" disabled={!changes.length} onclick={review}>Review and save</button>
   </footer>
@@ -306,6 +319,8 @@
   footer { grid-area: foot; background: var(--warn); color: var(--warnink); }
   h1 { margin: 0 auto 0 0; font-size: 20px; }
   footer p { margin: 0 auto 0 0; font-weight: 600; max-height: 4em; overflow: auto; }
+  .count { font-variant-numeric: tabular-nums; }
+  progress { width: min(320px, 30vw); height: 10px; accent-color: var(--accent); }
   aside { grid-area: side; overflow: auto; background: var(--panel); padding: 0 12px; }
   aside p { display: flex; justify-content: space-between; }
   aside p span { color: var(--muted); }
