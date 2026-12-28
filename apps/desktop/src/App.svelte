@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { pickFolder, openFolder, save, type LatLon, type Photo } from './api';
+  import { loadTrack, openFolder, pickFolder, pickTracks, save, type LatLon, type Photo, type TrackPoint } from './api';
   import Map from './Map.svelte';
+  import Match from './Match.svelte';
   import Thumb from './Thumb.svelte';
 
   type Pending = Record<string, { at: LatLon; ele: number | null }>;
@@ -18,6 +19,7 @@
   let busy = $state('');
   let message = $state('');
   let reviewing = $state(false);
+  let matching = $state.raw<{ track: TrackPoint[]; names: string } | null>(null);
   let map: Map;
   let dialog = $state<HTMLDialogElement>();
 
@@ -26,6 +28,8 @@
   );
   let focused = $derived(shown.find((p) => p.path === selected.at(-1)));
   let marker = $derived(showMarker && step >= 0 ? trail[step].at : null);
+  // The selected photos, or all of them if none is selected.
+  let toMatch = $derived(shown.filter((p) => !p.error && (!selected.length || selected.includes(p.path))));
   let changes = $derived(shown.filter((p) => p.changed));
 
   const format = (at: LatLon | null) => (at ? `${at[0].toFixed(5)}, ${at[1].toFixed(5)}` : 'Not set');
@@ -72,6 +76,29 @@
     pending = next;
   }
 
+  async function openTrack() {
+    try {
+      const picked = await pickTracks();
+      if (!picked?.length) return;
+      busy = 'Reading track…';
+      message = '';
+      const track = await loadTrack(picked);
+      const name = picked[0].split(/[\\/]/).at(-1)!;
+      matching = { track, names: picked.length === 1 ? name : `${picked.length} track files` };
+    } catch (e) {
+      message = String(e);
+    } finally {
+      busy = '';
+    }
+  }
+
+  function applyMatch(found: { path: string; at: LatLon; ele: number | null }[]) {
+    past = [...past, pending];
+    pending = { ...pending, ...Object.fromEntries(found.map(({ path, at, ele }) => [path, { at, ele }])) };
+    message = '';
+    requestAnimationFrame(() => map.fit(found.map((f) => f.path)));
+  }
+
   function undo() {
     pending = past.at(-1) ?? {};
     past = past.slice(0, -1);
@@ -110,6 +137,9 @@
 <div class="app" inert={!!busy}>
   <header>
     <h1 title={folder}>{folder ? folder.split(/[\\/]/).filter(Boolean).at(-1) : 'geosetter-rs'}</h1>
+    <button disabled={!toMatch.length} onclick={openTrack}>
+      Match {selected.length ? `${toMatch.length} selected` : 'all'} to a track
+    </button>
     <button onclick={choose}>Open folder</button>
   </header>
 
@@ -169,6 +199,10 @@
   </footer>
 </div>
 
+{#if matching}
+  <Match photos={toMatch} {...matching} onapply={applyMatch} onclose={() => (matching = null)} />
+{/if}
+
 {#if reviewing}
   <dialog bind:this={dialog} onclose={() => (reviewing = false)}>
     <h2>Save {changes.length} {changes.length === 1 ? 'photo' : 'photos'}?</h2>
@@ -180,7 +214,7 @@
         {/each}
       </tbody>
     </table>
-    <p>The first original of each file is kept as <code>name_original</code>. An altitude already in a photo stays unless you took the marker from another photo.</p>
+    <p>The first original of each file is kept as <code>name_original</code>. An altitude already in a photo stays unless you matched it to a track or took the marker from another photo.</p>
     <div class="actions">
       <button onclick={() => dialog?.close()}>Cancel</button>
       <button class="primary" onclick={write}>Save</button>

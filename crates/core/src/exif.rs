@@ -75,6 +75,21 @@ pub fn taken(tool: &str, photo: &Path, fallback: Option<&str>) -> Result<(i64, b
     Ok((stamp.as_second(), stored.is_none()))
 }
 
+/// Unix seconds of a capture time as stored in a photo (`YYYY:MM:DD HH:MM:SS`).
+/// `zone` is an offset such as `+02:00` or a name such as `Europe/Berlin`,
+/// whose summer time then applies by date.
+pub fn instant(taken: &str, zone: &str) -> Result<i64> {
+    let local = jiff::civil::DateTime::strptime("%Y:%m:%d %H:%M:%S", taken.trim())
+        .with_context(|| format!("bad capture time {taken:?}"))?;
+    let zone = match zone.trim() {
+        "Z" => jiff::tz::TimeZone::UTC,
+        z => jiff::fmt::temporal::DateTimeParser::new()
+            .parse_time_zone(z)
+            .with_context(|| format!("bad time zone {z:?}"))?,
+    };
+    Ok(zone.to_timestamp(local)?.as_second())
+}
+
 /// JPEG and TIFF receive the data themselves; everything else goes to an XMP sidecar.
 fn target(photo: &Path) -> (PathBuf, bool) {
     let ext = photo
@@ -245,6 +260,8 @@ pub struct Info {
     pub path: PathBuf,
     /// `DateTimeOriginal` as stored: local time, `YYYY:MM:DD HH:MM:SS`.
     pub taken: Option<String>,
+    /// `OffsetTimeOriginal`, such as `+02:00`; many cameras do not store it.
+    pub offset: Option<String>,
     /// Latitude and longitude in signed degrees.
     pub position: Option<(f64, f64)>,
     /// Metres above sea level.
@@ -256,6 +273,11 @@ fn info(path: &Path, v: &Value) -> Info {
     Info {
         path: path.to_path_buf(),
         taken: v["DateTimeOriginal"].as_str().map(str::to_owned),
+        offset: v["OffsetTimeOriginal"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned),
         position: num("GPSLatitude").zip(num("GPSLongitude")),
         ele: num("GPSAltitude"),
     }
@@ -269,7 +291,7 @@ pub fn read_info(tool: &str, photo: &Path) -> Result<Info> {
         "-Composite:GPSLongitude",
         "-Composite:GPSAltitude",
     ];
-    let mut tags = vec!["-EXIF:DateTimeOriginal"];
+    let mut tags = vec!["-EXIF:DateTimeOriginal", "-EXIF:OffsetTimeOriginal"];
     tags.extend(gps);
     let mut out = info(photo, &read_json(tool, photo, &tags)?);
     let (file, sidecar) = target(photo);
@@ -289,4 +311,22 @@ pub fn thumbnail(tool: &str, photo: &Path) -> Result<Option<String>> {
         .as_str()
         .and_then(|s| s.strip_prefix("base64:"))
         .map(str::to_owned))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn capture_times_follow_the_zone() {
+        let at = |taken, zone| instant(taken, zone).unwrap();
+        let summer = "2026:07:01 12:00:00";
+        assert_eq!(at(summer, "+02:00"), at("2026:07:01 10:00:00", "Z"));
+        assert_eq!(at(summer, "Europe/Berlin"), at(summer, "+02:00"));
+        let winter = "2026:01:01 12:00:00";
+        assert_eq!(at(winter, "Europe/Berlin"), at(winter, "+01:00"));
+        assert_eq!(at(winter, "-03:30") - at(winter, "UTC"), 12_600);
+        assert!(instant("0000:00:00 00:00:00", "UTC").is_err());
+        assert!(instant(summer, "Nowhere/Land").is_err());
+    }
 }

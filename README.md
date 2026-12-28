@@ -17,7 +17,17 @@ Requires Rust 1.89 or newer and [ExifTool](https://exiftool.org) (12.58 or newer
 
 ## Desktop app
 
-Open a folder, click the map to set the red marker, select photos, choose **Assign** and then **Review and save**. Map tiles come from [OpenFreeMap](https://openfreemap.org) and need a network connection.
+Open a folder, click the map to set the red marker, select photos, choose **Assign** and then **Review and save**.
+
+Or place photos by their capture time: choose **Match all to a track** (or select some photos first) and pick GPX, KML, GeoJSON or CSV files.
+
+- Set the camera time zone if the photos did not store one. It is never guessed.
+- If the camera clock was wrong, slide until the photos sit right, or use a reference photo: click where it was taken, or enter the time a clock in it shows.
+- Photos outside the track, in long gaps or already placed stay as they are, unless you choose to replace positions.
+- CSV files need a header with time, latitude and longitude columns; common English and German names are recognised.
+- Only position and altitude are written. The capture time in the photo is not corrected.
+
+Map tiles come from [OpenFreeMap](https://openfreemap.org) and need a network connection.
 
 ### Windows installer
 

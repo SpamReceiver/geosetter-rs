@@ -1,7 +1,10 @@
 // No console window next to the app on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use geosetter_core::{exif, track::Point};
+use geosetter_core::{
+    exif,
+    track::{self, Point},
+};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -29,11 +32,16 @@ fn exiftool() -> &'static str {
 #[derive(Default)]
 struct Opened(Mutex<HashSet<PathBuf>>);
 
+/// The points of the track files opened last, sorted by time.
+#[derive(Default)]
+struct Track(Mutex<Vec<Point>>);
+
 #[derive(Serialize)]
 struct Photo {
     path: PathBuf,
     name: String,
     taken: Option<String>,
+    offset: Option<String>,
     position: Option<(f64, f64)>,
     ele: Option<f64>,
     error: Option<String>,
@@ -45,6 +53,30 @@ struct Change {
     lat: f64,
     lon: f64,
     ele: Option<f64>,
+}
+
+/// A photo to look up on the track.
+#[derive(Deserialize)]
+struct Shot {
+    path: PathBuf,
+    taken: Option<String>,
+    /// The photo's own offset, or else the zone chosen by the user.
+    zone: Option<String>,
+}
+
+#[derive(Serialize)]
+struct Match {
+    path: PathBuf,
+    /// Corrected capture time in Unix seconds; `None` if it is unknown.
+    time: Option<i64>,
+    position: Option<(f64, f64)>,
+    ele: Option<f64>,
+}
+
+#[derive(Serialize)]
+struct Pass {
+    time: i64,
+    metres: f64,
 }
 
 #[derive(Serialize)]
@@ -88,6 +120,7 @@ fn read(path: PathBuf) -> Photo {
             path,
             name,
             taken: i.taken,
+            offset: i.offset,
             position: i.position,
             ele: i.ele,
             error: None,
@@ -96,6 +129,7 @@ fn read(path: PathBuf) -> Photo {
             path,
             name,
             taken: None,
+            offset: None,
             position: None,
             ele: None,
             error: Some(format!("{e:#}")),
@@ -156,11 +190,84 @@ fn save(changes: Vec<Change>, opened: State<Opened>) -> Vec<Saved> {
         .collect()
 }
 
+/// Time, latitude, longitude and altitude of a track point.
+type Row = (i64, f64, f64, Option<f64>);
+
+#[tauri::command(async)]
+fn load_track(paths: Vec<PathBuf>, track: State<Track>) -> Result<Vec<Row>, String> {
+    let mut points = Vec::new();
+    for path in &paths {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let loaded = track::load(path, None).map_err(|e| format!("{name}: {e:#}"))?;
+        if loaded.is_empty() {
+            return Err(format!("{name}: no points with a time"));
+        }
+        points.extend(loaded);
+    }
+    points.sort_by_key(|p| p.time);
+    let out = points
+        .iter()
+        .map(|p| (p.time, p.lat, p.lon, p.ele))
+        .collect();
+    *track.0.lock().map_err(|e| e.to_string())? = points;
+    Ok(out)
+}
+
+fn find(shot: Shot, points: &[Point], correction: i64, max_gap: i64) -> Match {
+    let time = shot
+        .taken
+        .zip(shot.zone)
+        .and_then(|(taken, zone)| exif::instant(&taken, &zone).ok())
+        .map(|t| t + correction);
+    let at = time.and_then(|t| track::locate(points, t, max_gap));
+    Match {
+        path: shot.path,
+        time,
+        position: at.map(|p| (p.lat, p.lon)),
+        ele: at.and_then(|p| p.ele),
+    }
+}
+
+/// `correction` is the number of seconds that the camera clock was slow.
+#[tauri::command(async)]
+fn match_track(
+    shots: Vec<Shot>,
+    correction: i64,
+    max_gap: i64,
+    track: State<Track>,
+) -> Result<Vec<Match>, String> {
+    let points = track.0.lock().map_err(|e| e.to_string())?;
+    Ok(shots
+        .into_iter()
+        .map(|s| find(s, &points, correction, max_gap))
+        .collect())
+}
+
+/// When the track passed a place, preferring the pass closest to `near`.
+#[tauri::command(async)]
+fn track_time_at(
+    at: (f64, f64),
+    near: i64,
+    max_gap: i64,
+    track: State<Track>,
+) -> Result<Option<Pass>, String> {
+    let points = track.0.lock().map_err(|e| e.to_string())?;
+    Ok(track::time_at(&points, at, near, max_gap).map(|(time, metres)| Pass { time, metres }))
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(Opened::default())
-        .invoke_handler(tauri::generate_handler![open_folder, thumbnail, save])
+        .manage(Track::default())
+        .invoke_handler(tauri::generate_handler![
+            open_folder,
+            thumbnail,
+            save,
+            load_track,
+            match_track,
+            track_time_at
+        ])
         .run(tauri::generate_context!())
         .expect("cannot start the window");
 }
@@ -168,6 +275,33 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn corrects_the_camera_clock() {
+        let start = exif::instant("2026:05:01 10:00:00", "Z").unwrap();
+        let points = [(0, 1.0), (100, 2.0)].map(|(s, lat)| Point {
+            time: start + s,
+            lat,
+            lon: 0.0,
+            ele: None,
+        });
+        let at = |taken: Option<&str>, zone: Option<&str>, correction| {
+            let shot = Shot {
+                path: "a.jpg".into(),
+                taken: taken.map(Into::into),
+                zone: zone.map(Into::into),
+            };
+            let m = find(shot, &points, correction, 300);
+            (m.time.map(|t| t - start), m.position)
+        };
+        // The camera showed 12:00:40, but was ten seconds slow.
+        let taken = Some("2026:05:01 12:00:40");
+        assert_eq!(at(taken, Some("+02:00"), 10), (Some(50), Some((1.5, 0.0))));
+        assert_eq!(at(taken, Some("+01:00"), 0), (Some(3640), None));
+        // An unknown time zone is never taken for UTC.
+        assert_eq!(at(taken, None, 0), (None, None));
+        assert_eq!(at(None, Some("Z"), 0), (None, None));
+    }
 
     #[test]
     fn lists_only_photos() {

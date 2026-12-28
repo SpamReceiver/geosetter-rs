@@ -46,7 +46,7 @@ fn main() -> Result<()> {
         ele: a.ele_col,
         delimiter: a.delimiter as u8,
     };
-    let points = track::load(&a.track, &cols)?;
+    let points = track::load(&a.track, Some(&cols))?;
     if points.is_empty() {
         bail!("no timed points in track");
     }
