@@ -10,6 +10,7 @@ An independent project, not affiliated with or endorsed by GeoSetter. See [Ackno
 
 - Open a folder of JPEG, TIFF or RAW photos (DNG, CR2, CR3, NEF, ARW, ORF, RW2, RAF) and see them as upright thumbnails and as dots on the map.
 - Set a marker on the map, or take it from another photo, and assign it to all selected photos. Step back and forth through earlier marker positions.
+- Select a range of photos in the list with a click and a Shift-click.
 - Click a photo on the map to select it and scroll the list to it.
 - List only the photos without a location.
 - See the last selected photo in a large preview with its metadata, and choose which fields appear. Metadata other than location and direction are only shown, not edited.
@@ -70,6 +71,8 @@ To record where the camera pointed, select placed photos, choose **Set direction
 - Drag the round view point to correct the direction. Hold Alt to keep the angle and change only the distance.
 - If a photo with a view point is moved, its direction follows. A direction without a view point, as phones store it, stays as it is.
 - Directions are written relative to true north, with the view point and its distance.
+
+To select several photos in the list, click the first and Shift-click the last. Ctrl-click (Cmd on a Mac) adds or removes one photo; Ctrl+Shift-click adds a range. On the map, Ctrl-click or Shift-click adds or removes one photo.
 
 Choose **Only without location** above the photo list to hide photos that already have a position. Selected photos stay listed.
 
