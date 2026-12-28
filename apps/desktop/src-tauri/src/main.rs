@@ -169,8 +169,8 @@ struct Pass {
 struct Saved {
     path: PathBuf,
     error: Option<String>,
-    /// Saved, but the drive did not keep the date of the file.
-    redated: bool,
+    /// Saved, but the drive did not keep this.
+    lost: Vec<String>,
     /// The photo as it is now, if a location was removed.
     photo: Option<Photo>,
     /// Names of the files that still hold the location which was removed.
@@ -421,8 +421,8 @@ fn metadata(path: PathBuf, opened: State<Opened>) -> Result<BTreeMap<String, Vec
     reading(|| exif::metadata(exiftool(), &path)).map_err(|e| format!("{e:#}"))
 }
 
-/// Returns whether the file has kept its dates.
-fn write(change: &Change) -> Result<bool, String> {
+/// Returns what the drive did not keep.
+fn write(change: &Change) -> Result<Vec<String>, String> {
     let valid = |(lat, lon)| (-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lon);
     let places = [change.position, change.direction.as_ref().map(|d| d.view)];
     if !places.into_iter().flatten().all(valid) {
@@ -448,7 +448,7 @@ fn write(change: &Change) -> Result<bool, String> {
         None,
         &change.texts,
     )
-    .map(|done| done.dates_kept)
+    .map(|done| done.lost)
     .map_err(|e| format!("{e:#}"))
 }
 
@@ -456,7 +456,7 @@ fn save_one(change: &Change) -> Result<Saved, String> {
     let mut saved = Saved {
         path: change.path.clone(),
         error: None,
-        redated: !write(change)?,
+        lost: write(change)?,
         photo: None,
         left: Vec::new(),
     };
@@ -483,7 +483,7 @@ fn save(changes: Vec<Change>, progress: Channel<Progress>, opened: State<Opened>
         done.unwrap_or_else(|e| Saved {
             path: c.path,
             error: Some(e),
-            redated: false,
+            lost: Vec::new(),
             photo: None,
             left: Vec::new(),
         })

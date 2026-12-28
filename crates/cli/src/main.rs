@@ -62,8 +62,8 @@ fn main() -> Result<()> {
                 let offset = a.offset.as_deref().filter(|_| used_offset);
                 let done = exif::write_position(&a.exiftool, photo, &p, offset)?;
                 line += &format!(" -> {}", done.file.display());
-                if !done.dates_kept {
-                    line += " (the drive did not keep the file date)";
+                if !done.lost.is_empty() {
+                    line += &format!(" (note: {})", done.lost.join("; "));
                 }
             }
             Ok(line)

@@ -40,7 +40,7 @@ fn files(photo: &Path) -> Vec<String> {
 
 fn write(photo: &Path) {
     let done = write_position("exiftool", photo, &P, Some("+02:00")).unwrap();
-    assert!(done.dates_kept);
+    assert_eq!(done.lost, [""; 0]);
 }
 
 #[test]
@@ -150,12 +150,11 @@ mod unix {
     fn keeps_permissions_and_extended_attributes() {
         let f = photo("attrs");
         fs::set_permissions(&f, fs::Permissions::from_mode(0o640)).unwrap();
+        // Network drives may give all files the same rights.
+        let before = fs::metadata(&f).unwrap().permissions();
         let tagged = xattr::set(&f, "user.xdg.tags", b"Urlaub").is_ok();
         write(&f);
-        assert_eq!(
-            fs::metadata(&f).unwrap().permissions().mode() & 0o777,
-            0o640
-        );
+        assert_eq!(fs::metadata(&f).unwrap().permissions(), before);
         if tagged {
             assert_eq!(xattr::get(&f, "user.xdg.tags").unwrap().unwrap(), b"Urlaub");
         }
