@@ -4,6 +4,7 @@
   import Map from './Map.svelte';
   import Match from './Match.svelte';
   import Thumb from './Thumb.svelte';
+  import Divider from './Divider.svelte';
 
   // `at` is a new position, `view` a new view point.
   type Pending = Record<string, { at?: LatLon; ele?: number | null; view?: LatLon }>;
@@ -16,6 +17,7 @@
   // Every marker position so far, for Previous and Next. `ele` is set if it came from a photo.
   let trail = $state.raw<{ at: LatLon; ele: number | null }[]>([]);
   let step = $state(-1);
+  let side = $state<number>();
   let showMarker = $state(true);
   let showPhotos = $state(true);
   let showDirection = $state(true);
@@ -206,7 +208,7 @@
 
 <svelte:window onkeydown={(e) => e.key === 'Escape' && (aiming = false)} />
 
-<div class="app" inert={!!busy}>
+<div class="app" inert={!!busy} style:--side="{side}px">
   <header>
     <h1 title={folder}>{folder ? folder.split(/[\\/]/).filter(Boolean).at(-1) : 'geosetter-rs'}</h1>
     <button disabled={!toMatch.length} onclick={openTrack}>
@@ -235,6 +237,8 @@
       {/each}
     </ul>
   </aside>
+
+  <Divider bind:width={side} />
 
   <main>
     <div class="toolbar" role="toolbar" aria-label="Map">
@@ -313,7 +317,7 @@
     :global(:root) { --paper: #0f1d1a; --panel: #182925; --ink: #e4eee9; --muted: #a5bab2; --line: #35504a; --accent: #84d6ba; --on: #0b2a22; --warn: #4b3412; --warnink: #ffd394; --sel: #ff7dbb; }
   }
   :global(body) { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.4 system-ui, sans-serif; }
-  .app { display: grid; grid-template: 'head head' auto 'side main' minmax(0, 1fr) 'foot foot' auto / 270px minmax(0, 1fr); height: 100vh; }
+  .app { display: grid; grid-template: 'head head head' auto 'side split main' minmax(0, 1fr) 'foot foot foot' auto / var(--side) 10px minmax(0, 1fr); height: 100vh; }
   header, footer { display: flex; align-items: center; gap: 12px; padding: 8px 16px; }
   header { grid-area: head; }
   footer { grid-area: foot; background: var(--warn); color: var(--warnink); }
@@ -321,10 +325,10 @@
   footer p { margin: 0 auto 0 0; font-weight: 600; max-height: 4em; overflow: auto; }
   .count { font-variant-numeric: tabular-nums; }
   progress { width: min(320px, 30vw); height: 10px; accent-color: var(--accent); }
-  aside { grid-area: side; overflow: auto; background: var(--panel); padding: 0 12px; }
+  aside { grid-area: side; overflow: auto; background: var(--panel); padding: 0 6px 0 12px; }
   aside p { display: flex; justify-content: space-between; }
   aside p span { color: var(--muted); }
-  ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 10px; }
   main { grid-area: main; display: flex; flex-direction: column; min-width: 0; }
   .toolbar { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 8px; background: var(--panel); }
   .gap { width: 12px; }
