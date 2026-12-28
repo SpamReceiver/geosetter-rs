@@ -1,51 +1,110 @@
 <script lang="ts">
-  import { loadTrack, openFolder, pickFolder, pickTracks, save, type LatLon, type Photo, type TrackPoint } from './api';
+  import { ask, loadTrack, openFolder, pickFolder, pickTracks, save, type LatLon, type Photo, type Place, type Progress, type TrackPoint } from './api';
+  import { aim, formatDirection } from './geo';
+  import Areas from './Areas.svelte';
+  import { layout } from './layout.svelte';
+  import Favorites from './Favorites.svelte';
+  import Help from './Help.svelte';
   import Map from './Map.svelte';
+  import MapStyle from './MapStyle.svelte';
+  import Search from './Search.svelte';
   import Match from './Match.svelte';
   import Thumb from './Thumb.svelte';
+  import Divider from './Divider.svelte';
 
-  type Pending = Record<string, { at: LatLon; ele: number | null }>;
+  // `at` is a new position, `view` a new view point.
+  type Pending = Record<string, { at?: LatLon; ele?: number | null; view?: LatLon }>;
 
   let photos = $state.raw<Photo[]>([]);
   let folder = $state('');
   let selected = $state.raw<string[]>([]);
+  // The photo clicked last without Shift, where a range starts.
+  let anchor = '';
   let pending = $state.raw<Pending>({});
   let past = $state.raw<Pending[]>([]);
   // Every marker position so far, for Previous and Next. `ele` is set if it came from a photo.
   let trail = $state.raw<{ at: LatLon; ele: number | null }[]>([]);
   let step = $state(-1);
+  let side = $state<number>();
   let showMarker = $state(true);
   let showPhotos = $state(true);
+  let showDirection = $state(true);
+  let showDirections = $state(true);
+  let showFavorites = $state(false);
+  let aiming = $state(false);
+  let onlyUnplaced = $state(false);
   let busy = $state('');
+  let progress = $state.raw<Progress | null>(null);
   let message = $state('');
   let reviewing = $state(false);
+  let help = $state(''); // the open help topic
+  let styling = $state(false);
   let matching = $state.raw<{ track: TrackPoint[]; names: string } | null>(null);
+  let saves = $state(0);
   let map: Map;
+  let list: HTMLElement;
   let dialog = $state<HTMLDialogElement>();
 
   let shown = $derived(
-    photos.map((p) => ({ ...p, at: pending[p.path]?.at ?? p.position, changed: p.path in pending })),
+    photos.map((p) => {
+      const change = pending[p.path];
+      const at = change?.at ?? p.position;
+      const view = change?.view ?? p.view;
+      // The view point stays where it is when the photo moves, so the direction follows.
+      const turned = change && at && view ? aim(at, view) : null;
+      const direction = turned?.degrees ?? p.direction;
+      return { ...p, at, view, direction, magnetic: p.magnetic && !turned, turned, changed: !!change };
+    }),
   );
   let focused = $derived(shown.find((p) => p.path === selected.at(-1)));
   let marker = $derived(showMarker && step >= 0 ? trail[step].at : null);
   // The selected photos, or all of them if none is selected.
   let toMatch = $derived(shown.filter((p) => !p.error && (!selected.length || selected.includes(p.path))));
+  // Unreadable photos are left out, as they cannot be placed.
+  let unplaced = $derived(new Set(shown.filter((p) => !p.at && !p.error).map((p) => p.path)));
+  // Selected photos stay listed, so that Assign never changes a photo out of sight.
+  let listed = $derived(new Set(onlyUnplaced ? [...unplaced, ...selected] : shown.map((p) => p.path)));
   let changes = $derived(shown.filter((p) => p.changed));
+  let placed = $derived(shown.filter((p) => p.at && selected.includes(p.path)));
+  let hint = $derived.by(() => {
+    if (!aiming) return '';
+    const skipped = selected.length - placed.length;
+    const rest = skipped ? ` ${skipped} without a position ${skipped === 1 ? 'is' : 'are'} skipped.` : '';
+    return `Click what you photographed. The direction is set for ${placed.length} ${placed.length === 1 ? 'photo' : 'photos'}.${rest}`;
+  });
+  let rows = $derived(
+    changes.flatMap((p) => {
+      const out: { photo: string; field: string; now: string; then: string }[] = [];
+      const old = photos.find((o) => o.path === p.path)!;
+      if (pending[p.path].at) out.push({ photo: p.name, field: 'Position', now: format(p.position), then: format(p.at) });
+      if (p.turned) {
+        const now = formatDirection(old.direction, old.magnetic);
+        out.push({ photo: p.name, field: 'Direction', now, then: formatDirection(p.direction, false) });
+      }
+      return out;
+    }),
+  );
 
   const format = (at: LatLon | null) => (at ? `${at[0].toFixed(5)}, ${at[1].toFixed(5)}` : 'Not set');
 
+  // A report can arrive after the work has ended; it must not bring the bar back.
+  function report(p: Progress) {
+    if (busy) progress = p;
+  }
+
   async function choose() {
-    if (changes.length && !confirm('Discard the unsaved changes?')) return;
+    if (changes.length && !(await ask('Discard the unsaved changes?', 'Discard'))) return;
     const picked = await pickFolder();
     if (!picked) return;
     busy = 'Reading photos…';
     message = '';
     try {
-      photos = await openFolder(picked);
+      photos = await openFolder(picked, report);
       folder = picked;
       selected = [];
       pending = {};
       past = [];
+      aiming = false;
       if (!photos.length) message = 'No photos in this folder.';
       // Wait for the list to reach the map before fitting it.
       requestAnimationFrame(() => map.fit());
@@ -53,13 +112,42 @@
       message = String(e);
     } finally {
       busy = '';
+      progress = null;
     }
   }
 
+  function toggleUnplaced() {
+    aiming = false;
+    onlyUnplaced = !onlyUnplaced;
+    if (onlyUnplaced) selected = selected.filter((path) => unplaced.has(path));
+  }
+
   function pick(path: string, more: boolean) {
+    aiming = false;
+    anchor = path;
     if (!more) selected = [path];
     else if (selected.includes(path)) selected = selected.filter((p) => p !== path);
     else selected = [...selected, path];
+  }
+
+  // Selects every listed photo from the anchor to this one, which comes last and so becomes the focused photo.
+  function pickRange(path: string, more: boolean) {
+    const paths = shown.filter((p) => listed.has(p.path)).map((p) => p.path);
+    const from = paths.indexOf(anchor);
+    if (from < 0) return pick(path, more);
+    aiming = false;
+    const to = paths.indexOf(path);
+    const range = from <= to ? paths.slice(from, to + 1) : paths.slice(to, from + 1).reverse();
+    selected = more ? [...selected.filter((p) => !range.includes(p)), ...range] : range;
+  }
+
+  function pickOnMap(path: string, more: boolean) {
+    pick(path, more);
+    if (!selected.includes(path)) return;
+    // Wait for the list to show the new selection.
+    requestAnimationFrame(() =>
+      list.querySelector(`[data-path="${CSS.escape(path)}"]`)?.scrollIntoView({ block: 'nearest' }),
+    );
   }
 
   function place(at: LatLon, ele: number | null = null) {
@@ -68,12 +156,42 @@
     showMarker = true;
   }
 
+  function visit({ at, ele }: { at: LatLon; ele: number | null }) {
+    place(at, ele);
+    map.show({ at });
+  }
+
+  function found(result: Place) {
+    place(result.at);
+    map.show(result);
+  }
+
   function assign() {
     if (!marker) return;
     past = [...past, pending];
     const next = { ...pending };
-    for (const path of selected) next[path] = trail[step];
+    for (const path of selected) next[path] = { ...next[path], ...trail[step] };
     pending = next;
+  }
+
+  function setView(paths: string[], view: LatLon) {
+    past = [...past, pending];
+    pending = { ...pending, ...Object.fromEntries(paths.map((path) => [path, { ...pending[path], view }])) };
+    message = '';
+  }
+
+  function click(at: LatLon, reach: number) {
+    if (!aiming) return place(at);
+    const paths = placed.filter((p) => aim(p.at!, at, reach)).map((p) => p.path);
+    if (!paths.length) {
+      message = 'That is where the photo was taken. Click what it shows.';
+      return;
+    }
+    setView(paths, at);
+    const here = placed.length - paths.length;
+    if (here) message = `${here} ${here === 1 ? 'photo was' : 'photos were'} taken right there and left out.`;
+    showDirection = true;
+    aiming = false;
   }
 
   async function openTrack() {
@@ -94,7 +212,7 @@
 
   function applyMatch(found: { path: string; at: LatLon; ele: number | null }[]) {
     past = [...past, pending];
-    pending = { ...pending, ...Object.fromEntries(found.map(({ path, at, ele }) => [path, { at, ele }])) };
+    pending = { ...pending, ...Object.fromEntries(found.map(({ path, at, ele }) => [path, { ...pending[path], at, ele }])) };
     message = '';
     requestAnimationFrame(() => map.fit(found.map((f) => f.path)));
   }
@@ -102,6 +220,18 @@
   function undo() {
     pending = past.at(-1) ?? {};
     past = past.slice(0, -1);
+  }
+
+  function openHelp() {
+    const searching = document.activeElement?.closest('.search');
+    help = matching ? 'track' : styling ? 'style' : reviewing ? 'save' : searching ? 'search' : aiming ? 'direction' : 'start';
+  }
+
+  function key(e: KeyboardEvent) {
+    if (e.key === 'Escape') aiming = false;
+    if (e.key !== 'F1') return;
+    e.preventDefault();
+    if (!help) openHelp();
   }
 
   async function review() {
@@ -114,14 +244,23 @@
     dialog?.close();
     try {
       const results = await save(
-        changes.map((p) => ({ path: p.path, lat: p.at![0], lon: p.at![1], ele: pending[p.path].ele })),
+        changes.map((p) => {
+          const { at = null, ele = null } = pending[p.path];
+          return { path: p.path, position: at, ele, direction: p.turned };
+        }),
+        report,
       );
       const done = new Set(results.filter((r) => !r.error).map((r) => r.path));
-      photos = photos.map((p) =>
-        done.has(p.path) ? { ...p, position: pending[p.path].at, ele: pending[p.path].ele ?? p.ele } : p,
-      );
+      const written = new globalThis.Map(changes.filter((p) => done.has(p.path)).map((p) => [p.path, p]));
+      photos = photos.map((p) => {
+        const now = written.get(p.path);
+        if (!now) return p;
+        const { at: position, view, direction, magnetic } = now;
+        return { ...p, position, view, direction, magnetic, ele: pending[p.path].ele ?? p.ele };
+      });
       pending = Object.fromEntries(Object.entries(pending).filter(([path]) => !done.has(path)));
       past = [];
+      saves += 1;
       const failed = results.filter((r) => r.error);
       message = failed.length
         ? `${done.size} saved, ${failed.length} not saved: ${failed.map((f) => `${f.path}: ${f.error}`).join('; ')}`
@@ -130,28 +269,40 @@
       message = String(e);
     } finally {
       busy = '';
+      progress = null;
     }
   }
 </script>
 
-<div class="app" inert={!!busy}>
+<svelte:window onkeydown={key} />
+
+<div class="app" inert={!!busy} style:--side="{side}px">
   <header>
     <h1 title={folder}>{folder ? folder.split(/[\\/]/).filter(Boolean).at(-1) : 'geosetter-rs'}</h1>
+    <button aria-pressed={layout.shown.preview} onclick={() => (layout.shown.preview = !layout.shown.preview)}>Preview</button>
+    <button aria-pressed={layout.shown.metadata} onclick={() => (layout.shown.metadata = !layout.shown.metadata)}>Metadata</button>
     <button disabled={!toMatch.length} onclick={openTrack}>
       Match {selected.length ? `${toMatch.length} selected` : 'all'} to a track
     </button>
     <button onclick={choose}>Open folder</button>
+    <button title="F1" onclick={openHelp}>Help</button>
   </header>
 
-  <aside aria-label="Photos">
+  <aside aria-label="Photos" bind:this={list}>
     <p><strong>{photos.length} photos</strong> <span>{selected.length} selected</span></p>
+    <button class="filter" aria-pressed={onlyUnplaced} disabled={!photos.length} onclick={toggleUnplaced}>
+      Only without location ({unplaced.size})
+    </button>
+    {#if photos.length && !listed.size}<p>No photos without a location.</p>{/if}
     <ul>
       {#each shown as p (p.path)}
-        <li>
+        <!-- Hidden rather than removed, so that previews are not loaded again. -->
+        <li hidden={!listed.has(p.path)}>
           <button
             class="photo"
+            data-path={p.path}
             aria-pressed={selected.includes(p.path)}
-            onclick={(e) => pick(p.path, e.ctrlKey || e.metaKey || e.shiftKey)}
+            onclick={(e) => (e.shiftKey ? pickRange : pick)(p.path, e.ctrlKey || e.metaKey)}
           >
             <Thumb path={p.path} />
             <span class="name">{p.name}</span>
@@ -164,6 +315,8 @@
     </ul>
   </aside>
 
+  <Divider bind:width={side} />
+
   <main>
     <div class="toolbar" role="toolbar" aria-label="Map">
       <button aria-pressed={showMarker} onclick={() => (showMarker = !showMarker)}>Marker</button>
@@ -175,46 +328,66 @@
       </button>
       <button disabled={step <= 0} onclick={() => { step -= 1; showMarker = true; }}>Previous</button>
       <button disabled={step >= trail.length - 1} onclick={() => { step += 1; showMarker = true; }}>Next</button>
+      <button aria-pressed={showFavorites} onclick={() => { showFavorites = !showFavorites; aiming = false; }}>Favorites</button>
+      <span class="gap"></span>
+      <button aria-pressed={showDirection} onclick={() => (showDirection = !showDirection)}>Direction</button>
+      <button aria-pressed={showDirections} disabled={!showPhotos} onclick={() => (showDirections = !showDirections)}>All directions</button>
+      <button aria-pressed={aiming} disabled={!placed.length} onclick={() => (aiming = !aiming)}>Set direction</button>
       <span class="gap"></span>
       <button aria-pressed={showPhotos} onclick={() => (showPhotos = !showPhotos)}>Photo positions</button>
       <button onclick={() => map.fit()}>Zoom to all</button>
       <button disabled={!selected.length} onclick={() => map.fit(selected)}>Zoom to selection</button>
+      <span class="gap"></span>
+      <button onclick={() => (styling = true)}>Map style</button>
     </div>
-    <div class="canvas">
-      <Map bind:this={map} photos={shown} {selected} {marker} {showPhotos} onplace={(at) => place(at)} onpick={pick} />
-    </div>
-    {#if focused}
-      <dl>
-        <dt>File</dt><dd>{focused.name}</dd>
-        <dt>Taken</dt><dd>{focused.taken ?? 'Unknown'}</dd>
-        <dt>Position</dt><dd>{format(focused.at)}</dd>
-      </dl>
-    {/if}
+    <Areas photo={focused && { ...focused, ele: pending[focused.path]?.ele ?? focused.ele }} {saves}>
+      <div class="canvas">
+        <Map
+          bind:this={map} photos={shown} {selected} {marker} {showPhotos} {showDirection} {showDirections} {aiming}
+          onplace={click} onpick={pickOnMap} onview={(path, view) => setView([path], view)}
+        />
+        <Search onfound={found} />
+        {#if showFavorites && !aiming}<Favorites marker={marker && trail[step]} onpick={visit} />{/if}
+        <p class="hint" aria-live="polite">{hint}</p>
+      </div>
+    </Areas>
   </main>
 
   <footer>
     <p aria-live="polite">{busy || message || (changes.length ? `${changes.length} with unsaved changes` : 'No unsaved changes')}</p>
+    {#if progress?.[1]}
+      <span class="count">{progress[0]} of {progress[1]}</span>
+      <progress aria-label={busy} value={progress[0]} max={progress[1]}></progress>
+    {/if}
     <button disabled={!past.length} onclick={undo}>Undo last change</button>
     <button class="primary" disabled={!changes.length} onclick={review}>Review and save</button>
   </footer>
 </div>
 
 {#if matching}
-  <Match photos={toMatch} {...matching} onapply={applyMatch} onclose={() => (matching = null)} />
+  <Match photos={toMatch} {...matching} onapply={applyMatch} onhelp={openHelp} onclose={() => (matching = null)} />
+{/if}
+
+{#if styling}
+  <MapStyle onclose={() => (styling = false)} />
+{/if}
+
+{#if help}
+  <Help bind:topic={help} onclose={() => (help = '')} />
 {/if}
 
 {#if reviewing}
   <dialog bind:this={dialog} onclose={() => (reviewing = false)}>
     <h2>Save {changes.length} {changes.length === 1 ? 'photo' : 'photos'}?</h2>
     <table>
-      <thead><tr><th>Photo</th><th>Old position</th><th>New position</th></tr></thead>
+      <thead><tr><th>Photo</th><th>Field</th><th>Now</th><th>After saving</th></tr></thead>
       <tbody>
-        {#each changes as p (p.path)}
-          <tr><td>{p.name}</td><td>{format(p.position)}</td><td>{format(p.at)}</td></tr>
+        {#each rows as r (r.photo + r.field)}
+          <tr><td>{r.photo}</td><td>{r.field}</td><td>{r.now}</td><td>{r.then}</td></tr>
         {/each}
       </tbody>
     </table>
-    <p>The first original of each file is kept as <code>name_original</code>. An altitude already in a photo stays unless you matched it to a track or took the marker from another photo.</p>
+    <p>The first original of each file is kept as <code>name_original</code>. An altitude already in a photo stays unless you matched it to a track or took the marker from another photo or a favorite.</p>
     <div class="actions">
       <button onclick={() => dialog?.close()}>Cancel</button>
       <button class="primary" onclick={write}>Save</button>
@@ -228,23 +401,29 @@
     :global(:root) { --paper: #0f1d1a; --panel: #182925; --ink: #e4eee9; --muted: #a5bab2; --line: #35504a; --accent: #84d6ba; --on: #0b2a22; --warn: #4b3412; --warnink: #ffd394; --sel: #ff7dbb; }
   }
   :global(body) { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.4 system-ui, sans-serif; }
-  .app { display: grid; grid-template: 'head head' auto 'side main' minmax(0, 1fr) 'foot foot' auto / 270px minmax(0, 1fr); height: 100vh; }
+  /* The locked app ignores the mouse, so the page behind it shows the cursor. */
+  :global(body:has(.app[inert])) { cursor: wait; }
+  :global(dialog) { cursor: auto; }
+  .app { display: grid; grid-template: 'head head head' auto 'side split main' minmax(0, 1fr) 'foot foot foot' auto / var(--side) 10px minmax(0, 1fr); height: 100vh; }
   header, footer { display: flex; align-items: center; gap: 12px; padding: 8px 16px; }
   header { grid-area: head; }
   footer { grid-area: foot; background: var(--warn); color: var(--warnink); }
   h1 { margin: 0 auto 0 0; font-size: 20px; }
   footer p { margin: 0 auto 0 0; font-weight: 600; max-height: 4em; overflow: auto; }
-  aside { grid-area: side; overflow: auto; background: var(--panel); padding: 0 12px; }
+  .count { font-variant-numeric: tabular-nums; }
+  progress { width: min(320px, 30vw); height: 10px; accent-color: var(--accent); }
+  aside { grid-area: side; overflow: auto; background: var(--panel); padding: 0 6px 0 12px; }
   aside p { display: flex; justify-content: space-between; }
   aside p span { color: var(--muted); }
-  ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .filter { width: 100%; margin-bottom: 12px; border: 1px solid var(--muted); }
+  .filter[aria-pressed='true'], .filter[aria-pressed='true']:hover { background: var(--accent); color: var(--on); }
+  ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 10px; }
   main { grid-area: main; display: flex; flex-direction: column; min-width: 0; }
   .toolbar { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 8px; background: var(--panel); }
   .gap { width: 12px; }
   .canvas { position: relative; flex: 1; }
-  dl { display: flex; flex-wrap: wrap; gap: 4px 8px; margin: 0; padding: 8px 16px; background: var(--panel); }
-  dt { color: var(--muted); }
-  dd { margin: 0 16px 0 0; font-weight: 600; }
+  .hint { position: absolute; left: 10px; top: 66px; margin: 0; max-width: 70%; padding: 10px 14px; border-radius: 6px; background: var(--ink); color: var(--panel); font-weight: 600; pointer-events: none; }
+  .hint:empty { display: none; }
   button { min-height: 36px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
   button:hover:not(:disabled) { background: var(--line); }
   button:disabled { opacity: 0.4; cursor: default; }
@@ -252,7 +431,8 @@
   button:focus-visible { outline: 3px solid var(--sel); outline-offset: 2px; }
   .assign, .assign:hover:not(:disabled) { background: var(--pin); color: #fff; }
   .primary, .primary:hover:not(:disabled) { background: var(--accent); color: var(--on); }
-  .photo { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 3px; text-align: left; font-weight: 400; font-size: 13px; }
+  li { min-width: 0; } /* Long file names must not widen a column and push photos out of the list. */
+  .photo { -webkit-user-select: none; user-select: none; scroll-margin: 10px; display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 3px; text-align: left; font-weight: 400; font-size: 13px; }
   .photo[aria-pressed='true'] { outline: 3px solid var(--sel); background: transparent; }
   .name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .tag { color: var(--muted); }

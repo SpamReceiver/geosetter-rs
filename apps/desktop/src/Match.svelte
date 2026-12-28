@@ -10,9 +10,10 @@
     track: TrackPoint[];
     names: string;
     onapply: (found: { path: string; at: LatLon; ele: number | null }[]) => void;
+    onhelp: () => void;
     onclose: () => void;
   };
-  let { photos, track, names, onapply, onclose }: Props = $props();
+  let { photos, track, names, onapply, onhelp, onclose }: Props = $props();
 
   const LIMIT = 180 * 60; // reach of the slider in seconds
   const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -200,6 +201,7 @@
   <header>
     <h1 id="match-title">Match photos to a track</h1>
     <p>{count(photos.length)} and {names}</p>
+    <button class="help" title="F1" onclick={onhelp}>Help</button>
   </header>
 
   <div class="top">
@@ -299,6 +301,7 @@
   dialog[open] { display: flex; flex-direction: column; }
   header, footer { display: flex; align-items: center; gap: 4px 16px; padding: 10px 24px; background: var(--paper); }
   footer { background: var(--panel); }
+  .help { margin-left: auto; }
   footer p { margin-right: auto; font-weight: 600; color: inherit; }
   h1, h2, p { margin: 0; }
   h1 { font-size: 20px; }

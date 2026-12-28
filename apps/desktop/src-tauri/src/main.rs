@@ -1,15 +1,22 @@
 // No console window next to the app on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod place;
+mod thumb;
+
 use geosetter_core::{
     exif,
     track::{self, Point},
 };
+use place::{Finder, Place};
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
-use tauri::State;
+use std::sync::{Mutex, OnceLock, PoisonError, RwLock};
+use tauri::{
+    ipc::{Channel, Response},
+    State,
+};
 
 const EXTENSIONS: [&str; 12] = [
     "jpg", "jpeg", "tif", "tiff", "dng", "cr2", "cr3", "nef", "arw", "orf", "rw2", "raf",
@@ -32,6 +39,20 @@ fn exiftool() -> &'static str {
 #[derive(Default)]
 struct Opened(Mutex<HashSet<PathBuf>>);
 
+/// Reading a photo keeps Windows from replacing it, so saving waits until nothing is read.
+/// Readers share the lock; it guards files, not data, so a panic elsewhere does not matter.
+static FILES: RwLock<()> = RwLock::new(());
+
+fn reading<T>(work: impl FnOnce() -> T) -> T {
+    let _guard = FILES.read().unwrap_or_else(PoisonError::into_inner);
+    work()
+}
+
+fn writing<T>(work: impl FnOnce() -> T) -> T {
+    let _guard = FILES.write().unwrap_or_else(PoisonError::into_inner);
+    work()
+}
+
 /// The points of the track files opened last, sorted by time.
 #[derive(Default)]
 struct Track(Mutex<Vec<Point>>);
@@ -44,15 +65,27 @@ struct Photo {
     offset: Option<String>,
     position: Option<(f64, f64)>,
     ele: Option<f64>,
+    direction: Option<f64>,
+    magnetic: bool,
+    view: Option<(f64, f64)>,
+    fov: Option<f64>,
     error: Option<String>,
 }
 
+/// What is `None` stays as it is in the photo.
 #[derive(Deserialize)]
 struct Change {
     path: PathBuf,
-    lat: f64,
-    lon: f64,
+    position: Option<(f64, f64)>,
     ele: Option<f64>,
+    direction: Option<Aim>,
+}
+
+#[derive(Deserialize)]
+struct Aim {
+    degrees: f64,
+    view: (f64, f64),
+    metres: f64,
 }
 
 /// A photo to look up on the track.
@@ -84,6 +117,9 @@ struct Saved {
     path: PathBuf,
     error: Option<String>,
 }
+
+/// Photos done so far and photos in total.
+type Progress = (usize, usize);
 
 fn is_photo(path: &Path) -> bool {
     let hidden = path
@@ -123,6 +159,10 @@ fn read(path: PathBuf) -> Photo {
             offset: i.offset,
             position: i.position,
             ele: i.ele,
+            direction: i.direction,
+            magnetic: i.magnetic,
+            view: i.view,
+            fov: i.fov,
             error: None,
         },
         Err(e) => Photo {
@@ -132,6 +172,10 @@ fn read(path: PathBuf) -> Photo {
             offset: None,
             position: None,
             ele: None,
+            direction: None,
+            magnetic: false,
+            view: None,
+            fov: None,
             error: Some(format!("{e:#}")),
         },
     }
@@ -145,10 +189,34 @@ fn known(opened: &State<Opened>, path: &Path) -> Result<(), String> {
     }
 }
 
+/// Handles the items in order and reports how many of them are done, starting with none.
+fn each<T, R>(items: Vec<T>, report: impl Fn(Progress), work: impl Fn(T) -> R) -> Vec<R> {
+    let total = items.len();
+    report((0, total));
+    items
+        .into_iter()
+        .enumerate()
+        .map(|(i, item)| {
+            let result = work(item);
+            report((i + 1, total));
+            result
+        })
+        .collect()
+}
+
+/// A window that no longer listens must not stop the work.
+fn to_window(progress: Channel<Progress>) -> impl Fn(Progress) {
+    move |p| drop(progress.send(p))
+}
+
 #[tauri::command(async)]
-fn open_folder(folder: PathBuf, opened: State<Opened>) -> Result<Vec<Photo>, String> {
+fn open_folder(
+    folder: PathBuf,
+    progress: Channel<Progress>,
+    opened: State<Opened>,
+) -> Result<Vec<Photo>, String> {
     let paths = list(&folder).map_err(|e| format!("cannot read the folder: {e}"))?;
-    let photos: Vec<Photo> = paths.into_iter().map(read).collect();
+    let photos = each(paths, to_window(progress), |p| reading(|| read(p)));
     // A missing ExifTool fails for every file; say so once.
     if let Some(e) = photos.first().and_then(|p| p.error.as_ref()) {
         if e.starts_with("cannot start") {
@@ -162,32 +230,59 @@ fn open_folder(folder: PathBuf, opened: State<Opened>) -> Result<Vec<Photo>, Str
 #[tauri::command(async)]
 fn thumbnail(path: PathBuf, opened: State<Opened>) -> Result<Option<String>, String> {
     known(&opened, &path)?;
-    exif::thumbnail(exiftool(), &path).map_err(|e| format!("{e:#}"))
+    reading(|| thumb::jpeg(exiftool(), &path)).map_err(|e| format!("{e:#}"))
+}
+
+/// The bytes of a JPEG; none if the photo has no preview.
+#[tauri::command(async)]
+fn preview(path: PathBuf, opened: State<Opened>) -> Result<Response, String> {
+    known(&opened, &path)?;
+    let jpeg = reading(|| exif::preview(exiftool(), &path)).map_err(|e| format!("{e:#}"))?;
+    Ok(Response::new(jpeg.unwrap_or_default()))
+}
+
+#[tauri::command(async)]
+fn metadata(path: PathBuf, opened: State<Opened>) -> Result<BTreeMap<String, String>, String> {
+    known(&opened, &path)?;
+    reading(|| exif::metadata(exiftool(), &path)).map_err(|e| format!("{e:#}"))
 }
 
 fn write(change: &Change) -> Result<(), String> {
-    if !(-90.0..=90.0).contains(&change.lat) || !(-180.0..=180.0).contains(&change.lon) {
+    let valid = |(lat, lon)| (-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lon);
+    let places = [change.position, change.direction.as_ref().map(|d| d.view)];
+    if !places.into_iter().flatten().all(valid) {
         return Err("coordinate out of range".into());
     }
-    let point = Point {
+    let point = change.position.map(|(lat, lon)| Point {
         time: 0, // not written
-        lat: change.lat,
-        lon: change.lon,
+        lat,
+        lon,
         ele: change.ele,
-    };
-    exif::write_position(exiftool(), &change.path, &point, None).map_err(|e| format!("{e:#}"))?;
+    });
+    let direction = change.direction.as_ref().map(|d| exif::Direction {
+        degrees: d.degrees,
+        view: d.view,
+        metres: d.metres,
+    });
+    exif::write(
+        exiftool(),
+        &change.path,
+        point.as_ref(),
+        direction.as_ref(),
+        None,
+    )
+    .map_err(|e| format!("{e:#}"))?;
     Ok(())
 }
 
 #[tauri::command(async)]
-fn save(changes: Vec<Change>, opened: State<Opened>) -> Vec<Saved> {
-    changes
-        .into_iter()
-        .map(|c| Saved {
-            error: known(&opened, &c.path).and_then(|()| write(&c)).err(),
-            path: c.path,
-        })
-        .collect()
+fn save(changes: Vec<Change>, progress: Channel<Progress>, opened: State<Opened>) -> Vec<Saved> {
+    each(changes, to_window(progress), |c| Saved {
+        error: known(&opened, &c.path)
+            .and_then(|()| writing(|| write(&c)))
+            .err(),
+        path: c.path,
+    })
 }
 
 /// Time, latitude, longitude and altitude of a track point.
@@ -255,18 +350,35 @@ fn track_time_at(
     Ok(track::time_at(&points, at, near, max_gap).map(|(time, metres)| Pass { time, metres }))
 }
 
+/// Looks up coordinates, a place or an address. Only the text is sent, and only for places and addresses.
+#[tauri::command(async)]
+fn find_place(
+    text: String,
+    service: String,
+    language: String,
+    finder: State<Finder>,
+) -> Result<Vec<Place>, String> {
+    finder
+        .find(&text, &service, &language)
+        .map_err(|e| format!("{e:#}"))
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(Opened::default())
         .manage(Track::default())
+        .manage(Finder::default())
         .invoke_handler(tauri::generate_handler![
             open_folder,
             thumbnail,
+            preview,
+            metadata,
             save,
             load_track,
             match_track,
-            track_time_at
+            track_time_at,
+            find_place
         ])
         .run(tauri::generate_context!())
         .expect("cannot start the window");
@@ -301,6 +413,14 @@ mod tests {
         // An unknown time zone is never taken for UTC.
         assert_eq!(at(taken, None, 0), (None, None));
         assert_eq!(at(None, Some("Z"), 0), (None, None));
+    }
+
+    #[test]
+    fn reports_every_item() {
+        let seen = std::cell::RefCell::new(Vec::new());
+        let out = each(vec![1, 2], |p| seen.borrow_mut().push(p), |n| n * 10);
+        assert_eq!(out, [10, 20]);
+        assert_eq!(seen.into_inner(), [(0, 2), (1, 2), (2, 2)]);
     }
 
     #[test]
