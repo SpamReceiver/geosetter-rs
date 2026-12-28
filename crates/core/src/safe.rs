@@ -465,14 +465,22 @@ mod tests {
             &[&[secret.to_str().unwrap()][..], &closed].concat()
         ));
         assert!(run("icacls", &[&folder, "/grant", everyone]));
+        let before = Descriptor::of(&secret).unwrap();
         let private = save(&shared.join("b.jpg"), |_| ());
         assert!(run("net", &["share", &name, "/delete", "/y"]));
         assert_eq!(normal, Ok(()));
         assert_eq!(fs::read(&f).unwrap(), b"new");
-        let error = private.unwrap_err();
-        assert!(error.contains("who can open the file"), "{error}");
-        assert_eq!(fs::read(&secret).unwrap(), b"old");
-        assert_eq!(files(&f), ["a.jpg", "a.jpg_original", "b.jpg"]);
+        // Windows decides whether the owner may still set the rights. Either way it stays private.
+        eprintln!("private photo: {private:?}");
+        assert!(as_private(&secret, &before).unwrap());
+        if let Err(error) = private {
+            assert!(error.contains("who can open the file"), "{error}");
+            assert_eq!(fs::read(&secret).unwrap(), b"old");
+            assert_eq!(files(&f), ["a.jpg", "a.jpg_original", "b.jpg"]);
+        } else {
+            assert_eq!(fs::read(&secret).unwrap(), b"new");
+            assert!(as_private(&backup_path(&secret).unwrap(), &before).unwrap());
+        }
     }
 
     #[test]

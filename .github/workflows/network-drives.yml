@@ -40,7 +40,7 @@ jobs:
           New-SmbShare fat R:\ -FullAccess "$env:USERDOMAIN\$env:USERNAME" | Out-Null
           New-Item -ItemType Directory \\localhost\fat\tmp | Out-Null
           $env:TMP = $env:TEMP = "\\localhost\fat\tmp"
-          cargo test -p geosetter-core --locked
+          cargo test -p geosetter-core --locked -- --nocapture
 
   # Samba, which most network drives for the home use, seen from Linux.
   samba-linux:
@@ -89,4 +89,4 @@ jobs:
         run: |
           cargo test -p geosetter-core --locked --no-run
           $env:TMP = $env:TEMP = "N:\tmp"
-          cargo test -p geosetter-core --locked
+          cargo test -p geosetter-core --locked -- --nocapture
