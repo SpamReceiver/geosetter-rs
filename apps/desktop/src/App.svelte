@@ -5,6 +5,7 @@
   import { layout } from './layout.svelte';
   import Help from './Help.svelte';
   import Map from './Map.svelte';
+  import MapStyle from './MapStyle.svelte';
   import Match from './Match.svelte';
   import Thumb from './Thumb.svelte';
   import Divider from './Divider.svelte';
@@ -32,6 +33,7 @@
   let message = $state('');
   let reviewing = $state(false);
   let help = $state(''); // the open help topic
+  let styling = $state(false);
   let matching = $state.raw<{ track: TrackPoint[]; names: string } | null>(null);
   let saves = $state(0);
   let map: Map;
@@ -194,7 +196,7 @@
   }
 
   function openHelp() {
-    help = matching ? 'track' : reviewing ? 'save' : aiming ? 'direction' : 'start';
+    help = matching ? 'track' : styling ? 'style' : reviewing ? 'save' : aiming ? 'direction' : 'start';
   }
 
   function key(e: KeyboardEvent) {
@@ -306,6 +308,8 @@
       <button aria-pressed={showPhotos} onclick={() => (showPhotos = !showPhotos)}>Photo positions</button>
       <button onclick={() => map.fit()}>Zoom to all</button>
       <button disabled={!selected.length} onclick={() => map.fit(selected)}>Zoom to selection</button>
+      <span class="gap"></span>
+      <button onclick={() => (styling = true)}>Map style</button>
     </div>
     <Areas photo={focused && { ...focused, ele: pending[focused.path]?.ele ?? focused.ele }} {saves}>
       <div class="canvas">
@@ -331,6 +335,10 @@
 
 {#if matching}
   <Match photos={toMatch} {...matching} onapply={applyMatch} onhelp={openHelp} onclose={() => (matching = null)} />
+{/if}
+
+{#if styling}
+  <MapStyle onclose={() => (styling = false)} />
 {/if}
 
 {#if help}

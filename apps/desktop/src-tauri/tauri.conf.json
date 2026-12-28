@@ -11,7 +11,7 @@
   "app": {
     "windows": [{ "title": "geosetter-rs", "width": 1280, "height": 820, "minWidth": 800, "minHeight": 560 }],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tiles.openfreemap.org; connect-src ipc: http://ipc.localhost https://tiles.openfreemap.org; worker-src blob:"
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src ipc: http://ipc.localhost https:; worker-src blob:"
     }
   },
   "bundle": { "active": false, "icon": ["icons/icon.png", "icons/icon.ico"] }

@@ -38,7 +38,23 @@
     <dt><b>Photo positions</b></dt><dd>Shows or hides the photos on the map.</dd>
     <dt><b>Zoom to all</b> and <b>Zoom to selection</b></dt><dd>Show all placed photos, or only the selected ones.</dd>
   </dl>
-  <p>The map background needs an internet connection. Without one, you still see photos, marker and tracks.</p>
+  <p>The map background needs an internet connection. Without one, you still see photos, marker and tracks. To change how the map looks, see <a href="#style">Map style</a>.</p>
+</section>
+
+<section id="style" title="Map style">
+  <p><b>Map style</b> above the map changes its background, also in the window that matches photos to a track. Choose a map and then <b>Use this map</b>. The choice is remembered.</p>
+  <p>The list offers street maps in several colours, a topographic map with contour lines, and satellite pictures. The satellite pictures show about 10 m per pixel, so they get blurred when you zoom in far. Their provider allows only non-commercial use.</p>
+  <h3>Use a map of your own</h3>
+  <ol>
+    <li>Choose <b>Own map</b>.</li>
+    <li>Enter the <b>Address of the style or the tiles</b>. It starts with <code>https://</code>. A MapLibre style is usually a JSON file. Tiles are pictures, and their address contains <code>{z}</code>, <code>{x}</code> and <code>{y}</code>.</li>
+    <li>For tiles, enter the <b>Credit shown on the map</b> that the provider asks for. Styles usually bring it along.</li>
+  </ol>
+  <ul>
+    <li>If the provider needs a key, get one there and put it in the address. The app stores the address unencrypted on this computer and sends it only to the provider.</li>
+    <li>Check that the provider allows use in a desktop app. The standard tiles of openstreetmap.org are not offered because their rules ask for an identification that this app does not send.</li>
+    <li>The provider sees which part of the map you look at. Your photos are not sent.</li>
+  </ul>
 </section>
 
 <section id="track" title="Match photos to a track">
@@ -111,7 +127,7 @@
   <dl>
     <dt>The folder shows no photos</dt><dd>The app lists JPEG, TIFF, DNG, CR2, CR3, NEF, ARW, ORF, RW2 and RAF files directly in the folder. Subfolders are not included.</dd>
     <dt>The app says that it cannot start ExifTool</dt><dd>The Windows installer brings ExifTool with it. On other systems, install it from exiftool.org and open the folder again.</dd>
-    <dt>The map stays empty</dt><dd>Check the internet connection. The background comes from tiles.openfreemap.org.</dd>
+    <dt>The map stays empty</dt><dd>Check the internet connection, then try another <a href="#style">map style</a>. For an own map, check the address and the key. Some servers refuse requests from apps.</dd>
     <dt>Some photos were not saved</dt><dd>The message at the bottom names each photo and the reason. These photos were not changed. Your changes to them are kept, so you can save again.</dd>
     <dt>A track places no photos</dt><dd>Check the camera time zone first, then the camera clock. The lines below the timeline show the times of the track and of the photos.</dd>
     <dt>A photo shows “No preview”</dt><dd>The file contains no picture that the app can show. You can still place it.</dd>

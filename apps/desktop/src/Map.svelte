@@ -2,6 +2,7 @@
   import maplibregl from 'maplibre-gl';
   import { onMount } from 'svelte';
   import type { LatLon, Photo } from './api';
+  import { basemap } from './basemap.svelte';
   import { ahead, aim, cone } from './geo';
 
   type Props = {
@@ -32,6 +33,9 @@
   let map: maplibregl.Map | undefined;
   let ready = $state(false);
   let styled = $state(false);
+  // Whether any tile of the map background has arrived, and whether waiting for one is over.
+  let drawn = false;
+  let empty = $state(false);
   let zoom = $state(3);
   let pin: maplibregl.Marker | undefined;
   let target: maplibregl.Marker | undefined;
@@ -46,7 +50,6 @@
   onMount(() => {
     map = new maplibregl.Map({
       container: box,
-      style: 'https://tiles.openfreemap.org/styles/liberty',
       center: [10, 50],
       zoom: 3,
       attributionControl: { compact: false },
@@ -54,10 +57,17 @@
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }));
     map.on('style.load', () => (styled = true));
     // Without a connection there is no map background; tracks and photos still show.
-    map.on('error', () => {
-      if (styled) return;
+    map.on('error', (e) => {
+      // Late tiles of the style before must not end the loading of the new one.
+      if (styled || 'sourceId' in e) return;
       map!.setStyle({ version: 8, sources: {}, layers: [] });
     });
+    map.on('sourcedata', (e) => {
+      if (!styled || !e.tile || ['track', 'directions'].includes(e.sourceId)) return;
+      drawn = true;
+      empty = false;
+    });
+    map.on('idle', () => (empty = !drawn));
     map.on('click', (e) => {
       const p = e.lngLat.wrap();
       onplace([p.lat, p.lng], reach(e.lngLat));
@@ -77,6 +87,13 @@
     const p = map!.project(at);
     return at.distanceTo(map!.unproject([p.x + 12, p.y]));
   }
+
+  // Tracks and directions belong to the style, so they are added again once the new one is there.
+  $effect(() => {
+    if (!ready || !map) return;
+    styled = drawn = empty = false;
+    map.setStyle(basemap.source, { diff: false });
+  });
 
   export function fit(paths?: string[]) {
     const points = photos.filter((p) => p.at && (!paths || paths.includes(p.path)));
@@ -212,9 +229,12 @@
 
 <!-- MapLibre adds classes to its own element, which keep photos inside the map, so no changing class there. -->
 <div class={{ aiming }}><div class="map" bind:this={box}></div></div>
+<p class="empty" aria-live="polite">{empty ? 'No map background. Check the internet connection or choose another map style.' : ''}</p>
 
 <style>
   .map { position: absolute; inset: 0; }
+  .empty { position: absolute; left: 14px; bottom: 34px; margin: 0; max-width: 70%; padding: 6px 10px; border-radius: 6px; background: var(--panel); color: var(--ink); pointer-events: none; }
+  .empty:empty { display: none; }
   :global(.dot) { width: 18px; height: 18px; padding: 0; border-radius: 50%; border: 2.5px solid #fff; background: #1d5fb4; cursor: pointer; }
   :global(.dot.selected) { width: 22px; height: 22px; background: #b4156b; z-index: 1; }
   :global(.target) { width: 24px; height: 24px; box-sizing: border-box; border: 3px solid #b4156b; border-radius: 50%; background: radial-gradient(#b4156b 3px, #fffb 4px); cursor: grab; z-index: 2; }
