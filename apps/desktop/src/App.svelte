@@ -15,6 +15,8 @@
   let photos = $state.raw<Photo[]>([]);
   let folder = $state('');
   let selected = $state.raw<string[]>([]);
+  // The photo clicked last without Shift, where a range starts.
+  let anchor = '';
   let pending = $state.raw<Pending>({});
   let past = $state.raw<Pending[]>([]);
   // Every marker position so far, for Previous and Next. `ele` is set if it came from a photo.
@@ -117,9 +119,21 @@
 
   function pick(path: string, more: boolean) {
     aiming = false;
+    anchor = path;
     if (!more) selected = [path];
     else if (selected.includes(path)) selected = selected.filter((p) => p !== path);
     else selected = [...selected, path];
+  }
+
+  // Selects every listed photo from the anchor to this one, which comes last and so becomes the focused photo.
+  function pickRange(path: string, more: boolean) {
+    const paths = shown.filter((p) => listed.has(p.path)).map((p) => p.path);
+    const from = paths.indexOf(anchor);
+    if (from < 0) return pick(path, more);
+    aiming = false;
+    const to = paths.indexOf(path);
+    const range = from <= to ? paths.slice(from, to + 1) : paths.slice(to, from + 1).reverse();
+    selected = more ? [...selected.filter((p) => !range.includes(p)), ...range] : range;
   }
 
   function pickOnMap(path: string, more: boolean) {
@@ -272,7 +286,7 @@
             class="photo"
             data-path={p.path}
             aria-pressed={selected.includes(p.path)}
-            onclick={(e) => pick(p.path, e.ctrlKey || e.metaKey || e.shiftKey)}
+            onclick={(e) => (e.shiftKey ? pickRange : pick)(p.path, e.ctrlKey || e.metaKey)}
           >
             <Thumb path={p.path} />
             <span class="name">{p.name}</span>
@@ -393,7 +407,7 @@
   .assign, .assign:hover:not(:disabled) { background: var(--pin); color: #fff; }
   .primary, .primary:hover:not(:disabled) { background: var(--accent); color: var(--on); }
   li { min-width: 0; } /* Long file names must not widen a column and push photos out of the list. */
-  .photo { scroll-margin: 10px; display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 3px; text-align: left; font-weight: 400; font-size: 13px; }
+  .photo { -webkit-user-select: none; user-select: none; scroll-margin: 10px; display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 3px; text-align: left; font-weight: 400; font-size: 13px; }
   .photo[aria-pressed='true'] { outline: 3px solid var(--sel); background: transparent; }
   .name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .tag { color: var(--muted); }
