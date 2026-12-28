@@ -210,7 +210,8 @@
   });
 </script>
 
-<div class={['map', { aiming }]} bind:this={box}></div>
+<!-- MapLibre adds classes to its own element, which keep photos inside the map, so no changing class there. -->
+<div class={{ aiming }}><div class="map" bind:this={box}></div></div>
 
 <style>
   .map { position: absolute; inset: 0; }
