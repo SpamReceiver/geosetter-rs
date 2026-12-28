@@ -45,6 +45,10 @@ export async function pickTracks(): Promise<string[] | null> {
 export const openFolder = (folder: string, onProgress: OnProgress) =>
   invoke<Photo[]>('open_folder', { folder, progress: new Channel(onProgress) });
 export const thumbnail = (path: string) => invoke<string | null>('thumbnail', { path });
+/** The bytes of a JPEG; empty if the photo has no preview. */
+export const preview = (path: string) => invoke<ArrayBuffer>('preview', { path });
+/** Every tag of the photo by its ExifTool name, formatted for reading. */
+export const metadata = (path: string) => invoke<Record<string, string>>('metadata', { path });
 export const save = (changes: Change[], onProgress: OnProgress) =>
   invoke<Saved[]>('save', { changes, progress: new Channel(onProgress) });
 export const loadTrack = (paths: string[]) => invoke<TrackPoint[]>('load_track', { paths });

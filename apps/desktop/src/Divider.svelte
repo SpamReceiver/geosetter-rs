@@ -1,8 +1,8 @@
 <script lang="ts" module>
   const START = 270;
   const MIN = 150;
-  /** Kept free for the map. */
-  const MAP = 420;
+  /** Kept free for the map and the narrowest areas beside it. */
+  const MAP = 480;
   const KEY = 'side-width';
 </script>
 

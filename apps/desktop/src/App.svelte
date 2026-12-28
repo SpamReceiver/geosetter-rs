@@ -1,6 +1,8 @@
 <script lang="ts">
   import { loadTrack, openFolder, pickFolder, pickTracks, save, type LatLon, type Photo, type Progress, type TrackPoint } from './api';
   import { aim, formatDirection } from './geo';
+  import Areas from './Areas.svelte';
+  import { layout } from './layout.svelte';
   import Map from './Map.svelte';
   import Match from './Match.svelte';
   import Thumb from './Thumb.svelte';
@@ -29,6 +31,7 @@
   let message = $state('');
   let reviewing = $state(false);
   let matching = $state.raw<{ track: TrackPoint[]; names: string } | null>(null);
+  let saves = $state(0);
   let map: Map;
   let list: HTMLElement;
   let dialog = $state<HTMLDialogElement>();
@@ -214,6 +217,7 @@
       });
       pending = Object.fromEntries(Object.entries(pending).filter(([path]) => !done.has(path)));
       past = [];
+      saves += 1;
       const failed = results.filter((r) => r.error);
       message = failed.length
         ? `${done.size} saved, ${failed.length} not saved: ${failed.map((f) => `${f.path}: ${f.error}`).join('; ')}`
@@ -232,6 +236,8 @@
 <div class="app" inert={!!busy} style:--side="{side}px">
   <header>
     <h1 title={folder}>{folder ? folder.split(/[\\/]/).filter(Boolean).at(-1) : 'geosetter-rs'}</h1>
+    <button aria-pressed={layout.shown.preview} onclick={() => (layout.shown.preview = !layout.shown.preview)}>Preview</button>
+    <button aria-pressed={layout.shown.metadata} onclick={() => (layout.shown.metadata = !layout.shown.metadata)}>Metadata</button>
     <button disabled={!toMatch.length} onclick={openTrack}>
       Match {selected.length ? `${toMatch.length} selected` : 'all'} to a track
     </button>
@@ -287,21 +293,15 @@
       <button onclick={() => map.fit()}>Zoom to all</button>
       <button disabled={!selected.length} onclick={() => map.fit(selected)}>Zoom to selection</button>
     </div>
-    <div class="canvas">
-      <Map
-        bind:this={map} photos={shown} {selected} {marker} {showPhotos} {showDirection} {showDirections} {aiming}
-        onplace={click} onpick={pickOnMap} onview={(path, view) => setView([path], view)}
-      />
-      <p class="hint" aria-live="polite">{hint}</p>
-    </div>
-    {#if focused}
-      <dl>
-        <dt>File</dt><dd>{focused.name}</dd>
-        <dt>Taken</dt><dd>{focused.taken ?? 'Unknown'}</dd>
-        <dt>Position</dt><dd>{format(focused.at)}</dd>
-        <dt>Direction</dt><dd>{formatDirection(focused.direction, focused.magnetic)}</dd>
-      </dl>
-    {/if}
+    <Areas photo={focused && { ...focused, ele: pending[focused.path]?.ele ?? focused.ele }} {saves}>
+      <div class="canvas">
+        <Map
+          bind:this={map} photos={shown} {selected} {marker} {showPhotos} {showDirection} {showDirections} {aiming}
+          onplace={click} onpick={pickOnMap} onview={(path, view) => setView([path], view)}
+        />
+        <p class="hint" aria-live="polite">{hint}</p>
+      </div>
+    </Areas>
   </main>
 
   <footer>
@@ -364,9 +364,6 @@
   .canvas { position: relative; flex: 1; }
   .hint { position: absolute; left: 14px; top: 14px; margin: 0; max-width: 70%; padding: 10px 14px; border-radius: 6px; background: var(--ink); color: var(--panel); font-weight: 600; pointer-events: none; }
   .hint:empty { display: none; }
-  dl { display: flex; flex-wrap: wrap; gap: 4px 8px; margin: 0; padding: 8px 16px; background: var(--panel); }
-  dt { color: var(--muted); }
-  dd { margin: 0 16px 0 0; font-weight: 600; }
   button { min-height: 36px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
   button:hover:not(:disabled) { background: var(--line); }
   button:disabled { opacity: 0.4; cursor: default; }

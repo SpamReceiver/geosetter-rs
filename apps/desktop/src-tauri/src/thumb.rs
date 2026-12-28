@@ -41,8 +41,7 @@ pub fn jpeg(tool: &str, photo: &Path) -> Result<Option<String>> {
     for tag in ["PreviewImage", "JpgFromRaw", "OtherImage"] {
         if found.is_none() {
             found = exif::embedded(tool, photo, tag)?
-                .as_deref()
-                .and_then(decode_base64);
+                .and_then(|jpeg| decode(ImageReader::new(Cursor::new(jpeg))));
         }
     }
     let Some(Picture { mut image, profile }) = found else {

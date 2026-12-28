@@ -8,10 +8,13 @@ use geosetter_core::{
     track::{self, Point},
 };
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
-use tauri::{ipc::Channel, State};
+use tauri::{
+    ipc::{Channel, Response},
+    State,
+};
 
 const EXTENSIONS: [&str; 12] = [
     "jpg", "jpeg", "tif", "tiff", "dng", "cr2", "cr3", "nef", "arw", "orf", "rw2", "raf",
@@ -214,6 +217,20 @@ fn thumbnail(path: PathBuf, opened: State<Opened>) -> Result<Option<String>, Str
     thumb::jpeg(exiftool(), &path).map_err(|e| format!("{e:#}"))
 }
 
+/// The bytes of a JPEG; none if the photo has no preview.
+#[tauri::command(async)]
+fn preview(path: PathBuf, opened: State<Opened>) -> Result<Response, String> {
+    known(&opened, &path)?;
+    let jpeg = exif::preview(exiftool(), &path).map_err(|e| format!("{e:#}"))?;
+    Ok(Response::new(jpeg.unwrap_or_default()))
+}
+
+#[tauri::command(async)]
+fn metadata(path: PathBuf, opened: State<Opened>) -> Result<BTreeMap<String, String>, String> {
+    known(&opened, &path)?;
+    exif::metadata(exiftool(), &path).map_err(|e| format!("{e:#}"))
+}
+
 fn write(change: &Change) -> Result<(), String> {
     let valid = |(lat, lon)| (-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lon);
     let places = [change.position, change.direction.as_ref().map(|d| d.view)];
@@ -323,6 +340,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             open_folder,
             thumbnail,
+            preview,
+            metadata,
             save,
             load_track,
             match_track,
