@@ -40,8 +40,9 @@ impl CsvColumns {
     /// Recognises the delimiter and common English and German column names.
     pub fn detect(text: &str) -> Result<Self> {
         let header = text.lines().next().unwrap_or("");
-        let delimiter = *b",;\t"
-            .into_iter()
+        let delimiter = b",;\t"
+            .iter()
+            .copied()
             .max_by_key(|d| header.bytes().filter(|b| b == d).count())
             .unwrap_or(b',');
         let mut reader = csv::ReaderBuilder::new()
