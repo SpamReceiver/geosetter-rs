@@ -1,0 +1,15 @@
+[package]
+name = "geosetter-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "geosetter-rs"
+path = "src/main.rs"
+
+[dependencies]
+geosetter-core = { path = "../core" }
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
