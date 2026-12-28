@@ -231,3 +231,55 @@ pub fn write_position(
     }
     Ok(file)
 }
+
+/// What a browser needs to know about one photo.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Info {
+    pub path: PathBuf,
+    /// `DateTimeOriginal` as stored: local time, `YYYY:MM:DD HH:MM:SS`.
+    pub taken: Option<String>,
+    /// Latitude and longitude in signed degrees.
+    pub position: Option<(f64, f64)>,
+    /// Metres above sea level.
+    pub ele: Option<f64>,
+}
+
+fn info(path: &Path, v: &Value) -> Info {
+    let num = |k: &str| v[k].as_f64();
+    Info {
+        path: path.to_path_buf(),
+        taken: v["DateTimeOriginal"].as_str().map(str::to_owned),
+        position: num("GPSLatitude").zip(num("GPSLongitude")),
+        ele: num("GPSAltitude"),
+    }
+}
+
+/// Reads one photo. Positions of RAW and other files come from their sidecar if there is one.
+pub fn read_info(tool: &str, photo: &Path) -> Result<Info> {
+    // Composite GPS values carry the sign of the hemisphere reference.
+    let gps = [
+        "-Composite:GPSLatitude",
+        "-Composite:GPSLongitude",
+        "-Composite:GPSAltitude",
+    ];
+    let mut tags = vec!["-EXIF:DateTimeOriginal"];
+    tags.extend(gps);
+    let mut out = info(photo, &read_json(tool, photo, &tags)?);
+    let (file, sidecar) = target(photo);
+    if sidecar && file.exists() {
+        let side = info(photo, &read_json(tool, &file, &gps)?);
+        if side.position.is_some() {
+            (out.position, out.ele) = (side.position, side.ele);
+        }
+    }
+    Ok(out)
+}
+
+/// The preview JPEG that the camera embedded, as base64, if there is one.
+pub fn thumbnail(tool: &str, photo: &Path) -> Result<Option<String>> {
+    let v = read_json(tool, photo, &["-b", "-ThumbnailImage"])?;
+    Ok(v["ThumbnailImage"]
+        .as_str()
+        .and_then(|s| s.strip_prefix("base64:"))
+        .map(str::to_owned))
+}

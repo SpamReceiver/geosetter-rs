@@ -155,3 +155,13 @@ mod unix {
         }
     }
 }
+
+#[test]
+fn reads_back_the_written_position() {
+    let f = photo("info");
+    write(&f);
+    let info = geosetter_core::exif::read_info("exiftool", &f).unwrap();
+    let (lat, lon) = info.position.unwrap();
+    assert!((lat - P.lat).abs() < 1e-6 && (lon - P.lon).abs() < 1e-6);
+    assert!((info.ele.unwrap() - P.ele.unwrap()).abs() < 0.01);
+}
