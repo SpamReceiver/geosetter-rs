@@ -45,7 +45,9 @@ async function connect(viewer = false) {
   socket.onmessage = ({ data }) => {
     const m = JSON.parse(data);
     if (m.method) console.log('page:', JSON.stringify(m.params).slice(0, 400));
-    waiting.get(m.id)?.(m);
+    const answer = waiting.get(m.id);
+    waiting.delete(m.id);
+    if (typeof answer === 'function') answer(m);
   };
 }
 
@@ -58,16 +60,32 @@ try {
     if (m.error) throw new Error(m.error.message);
     return m.result;
   };
-  const run = async (expression) => {
-    const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+  const value = (r) => {
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description);
     return r.result.value;
+  };
+  const run = async (expression) =>
+    value(await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }));
+  // Runs a function in the page. Its arguments are sent as data, not written into the code.
+  const call = async (fn, ...args) => {
+    const { result } = await send('Runtime.evaluate', { expression: 'globalThis' });
+    return value(await send('Runtime.callFunctionOn', {
+      objectId: result.objectId,
+      functionDeclaration: String(fn),
+      arguments: args.map((value) => ({ value })),
+      awaitPromise: true,
+      returnByValue: true,
+    }));
   };
   const shot = async (name) =>
     writeFileSync(join(shots, name), Buffer.from((await send('Page.captureScreenshot')).data, 'base64'));
   const click = (text) =>
     until(`button ${text}`, () =>
-      run(`(() => { const b = [...document.querySelectorAll('button')].filter((b) => !b.disabled && b.innerText.trim().startsWith(${JSON.stringify(text)})).at(-1); b?.click(); return !!b; })()`),
+      call((text) => {
+        const b = [...document.querySelectorAll('button')].filter((b) => !b.disabled && b.innerText.trim().startsWith(text)).at(-1);
+        b?.click();
+        return !!b;
+      }, text),
     );
   const footer = () => run(`document.querySelector('footer p')?.innerText`);
 
