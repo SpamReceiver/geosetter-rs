@@ -1,8 +1,10 @@
 <script lang="ts">
-  import { ask, loadTrack, openFolder, pickFolder, pickTracks, save, type LatLon, type Photo, type Place, type Progress, type TrackPoint } from './api';
+  import { onMount } from 'svelte';
+  import { ask, folderReady, loadTrack, openFolder, pickFolder, pickTracks, save, type LatLon, type Photo, type Place, type Progress, type TrackPoint } from './api';
   import { aim, formatDirection } from './geo';
   import Areas from './Areas.svelte';
   import { layout } from './layout.svelte';
+  import { session } from './session.svelte';
   import Favorites from './Favorites.svelte';
   import Help from './Help.svelte';
   import Map from './Map.svelte';
@@ -27,12 +29,7 @@
   let step = $state(-1);
   let side = $state<number>();
   let showMarker = $state(true);
-  let showPhotos = $state(true);
-  let showDirection = $state(true);
-  let showDirections = $state(true);
-  let showFavorites = $state(false);
   let aiming = $state(false);
-  let onlyUnplaced = $state(false);
   let busy = $state('');
   let progress = $state.raw<Progress | null>(null);
   let message = $state('');
@@ -41,6 +38,8 @@
   let styling = $state(false);
   let matching = $state.raw<{ track: TrackPoint[]; names: string } | null>(null);
   let saves = $state(0);
+  // Until another folder is chosen, the last one may still be opened.
+  let resuming = true;
   let map: Map;
   let list: HTMLElement;
   let dialog = $state<HTMLDialogElement>();
@@ -63,7 +62,7 @@
   // Unreadable photos are left out, as they cannot be placed.
   let unplaced = $derived(new Set(shown.filter((p) => !p.at && !p.error).map((p) => p.path)));
   // Selected photos stay listed, so that Assign never changes a photo out of sight.
-  let listed = $derived(new Set(onlyUnplaced ? [...unplaced, ...selected] : shown.map((p) => p.path)));
+  let listed = $derived(new Set(session.onlyUnplaced ? [...unplaced, ...selected] : shown.map((p) => p.path)));
   let changes = $derived(shown.filter((p) => p.changed));
   let placed = $derived(shown.filter((p) => p.at && selected.includes(p.path)));
   let hint = $derived.by(() => {
@@ -94,13 +93,31 @@
 
   async function choose() {
     if (changes.length && !(await ask('Discard the unsaved changes?', 'Discard'))) return;
+    resuming = false;
+    message = '';
     const picked = await pickFolder();
-    if (!picked) return;
+    if (picked) await openPhotos(picked);
+  }
+
+  /** Opens the folder of the last session. A drive that is not connected can take long to answer, so nothing is locked meanwhile. */
+  async function resume() {
+    const last = session.folder;
+    if (!last) return;
+    message = `Looking for the last folder, ${last}…`;
+    const ready = await folderReady(last).catch(() => false);
+    if (!resuming) return;
+    if (ready) await openPhotos(last);
+    else message = `The last folder is not available: ${last}. If it is on another drive, connect it and choose Open folder.`;
+  }
+
+  onMount(() => void resume());
+
+  async function openPhotos(path: string) {
     busy = 'Reading photos…';
     message = '';
     try {
-      photos = await openFolder(picked, report);
-      folder = picked;
+      photos = await openFolder(path, report);
+      folder = session.folder = path;
       selected = [];
       pending = {};
       past = [];
@@ -118,8 +135,8 @@
 
   function toggleUnplaced() {
     aiming = false;
-    onlyUnplaced = !onlyUnplaced;
-    if (onlyUnplaced) selected = selected.filter((path) => unplaced.has(path));
+    session.onlyUnplaced = !session.onlyUnplaced;
+    if (session.onlyUnplaced) selected = selected.filter((path) => unplaced.has(path));
   }
 
   function pick(path: string, more: boolean) {
@@ -190,7 +207,7 @@
     setView(paths, at);
     const here = placed.length - paths.length;
     if (here) message = `${here} ${here === 1 ? 'photo was' : 'photos were'} taken right there and left out.`;
-    showDirection = true;
+    session.showDirection = true;
     aiming = false;
   }
 
@@ -290,7 +307,7 @@
 
   <aside aria-label="Photos" bind:this={list}>
     <p><strong>{photos.length} photos</strong> <span>{selected.length} selected</span></p>
-    <button class="filter" aria-pressed={onlyUnplaced} disabled={!photos.length} onclick={toggleUnplaced}>
+    <button class="filter" aria-pressed={session.onlyUnplaced} disabled={!photos.length && !session.onlyUnplaced} onclick={toggleUnplaced}>
       Only without location ({unplaced.size})
     </button>
     {#if photos.length && !listed.size}<p>No photos without a location.</p>{/if}
@@ -328,13 +345,13 @@
       </button>
       <button disabled={step <= 0} onclick={() => { step -= 1; showMarker = true; }}>Previous</button>
       <button disabled={step >= trail.length - 1} onclick={() => { step += 1; showMarker = true; }}>Next</button>
-      <button aria-pressed={showFavorites} onclick={() => { showFavorites = !showFavorites; aiming = false; }}>Favorites</button>
+      <button aria-pressed={session.showFavorites} onclick={() => { session.showFavorites = !session.showFavorites; aiming = false; }}>Favorites</button>
       <span class="gap"></span>
-      <button aria-pressed={showDirection} onclick={() => (showDirection = !showDirection)}>Direction</button>
-      <button aria-pressed={showDirections} disabled={!showPhotos} onclick={() => (showDirections = !showDirections)}>All directions</button>
+      <button aria-pressed={session.showDirection} onclick={() => (session.showDirection = !session.showDirection)}>Direction</button>
+      <button aria-pressed={session.showDirections} disabled={!session.showPhotos} onclick={() => (session.showDirections = !session.showDirections)}>All directions</button>
       <button aria-pressed={aiming} disabled={!placed.length} onclick={() => (aiming = !aiming)}>Set direction</button>
       <span class="gap"></span>
-      <button aria-pressed={showPhotos} onclick={() => (showPhotos = !showPhotos)}>Photo positions</button>
+      <button aria-pressed={session.showPhotos} onclick={() => (session.showPhotos = !session.showPhotos)}>Photo positions</button>
       <button onclick={() => map.fit()}>Zoom to all</button>
       <button disabled={!selected.length} onclick={() => map.fit(selected)}>Zoom to selection</button>
       <span class="gap"></span>
@@ -343,11 +360,12 @@
     <Areas photo={focused && { ...focused, ele: pending[focused.path]?.ele ?? focused.ele }} {saves}>
       <div class="canvas">
         <Map
-          bind:this={map} photos={shown} {selected} {marker} {showPhotos} {showDirection} {showDirections} {aiming}
+          bind:this={map} photos={shown} {selected} {marker} showPhotos={session.showPhotos}
+          showDirection={session.showDirection} showDirections={session.showDirections} {aiming}
           onplace={click} onpick={pickOnMap} onview={(path, view) => setView([path], view)}
         />
         <Search onfound={found} />
-        {#if showFavorites && !aiming}<Favorites marker={marker && trail[step]} onpick={visit} />{/if}
+        {#if session.showFavorites && !aiming}<Favorites marker={marker && trail[step]} onpick={visit} />{/if}
         <p class="hint" aria-live="polite">{hint}</p>
       </div>
     </Areas>

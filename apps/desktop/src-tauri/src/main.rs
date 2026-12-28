@@ -17,6 +17,7 @@ use tauri::{
     ipc::{Channel, Response},
     State,
 };
+use tauri_plugin_window_state::StateFlags;
 
 const EXTENSIONS: [&str; 12] = [
     "jpg", "jpeg", "tif", "tiff", "dng", "cr2", "cr3", "nef", "arw", "orf", "rw2", "raf",
@@ -209,6 +210,12 @@ fn to_window(progress: Channel<Progress>) -> impl Fn(Progress) {
     move |p| drop(progress.send(p))
 }
 
+/// Whether the folder can be read now. Unlike `open_folder`, it reads no photos.
+#[tauri::command(async)]
+fn folder_ready(folder: PathBuf) -> bool {
+    std::fs::read_dir(folder).is_ok()
+}
+
 #[tauri::command(async)]
 fn open_folder(
     folder: PathBuf,
@@ -366,10 +373,16 @@ fn find_place(
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED)
+                .build(),
+        )
         .manage(Opened::default())
         .manage(Track::default())
         .manage(Finder::default())
         .invoke_handler(tauri::generate_handler![
+            folder_ready,
             open_folder,
             thumbnail,
             preview,

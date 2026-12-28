@@ -47,6 +47,7 @@ export async function pickTracks(): Promise<string[] | null> {
 }
 /** Not `window.confirm`: Tauri replaces it with one that returns a promise, which always counts as yes. */
 export const ask = (question: string, okLabel: string) => confirm(question, { title: 'geosetter-rs', kind: 'warning', okLabel });
+export const folderReady = (folder: string) => invoke<boolean>('folder_ready', { folder });
 export const openFolder = (folder: string, onProgress: OnProgress) =>
   invoke<Photo[]>('open_folder', { folder, progress: new Channel(onProgress) });
 export const thumbnail = (path: string) => invoke<string | null>('thumbnail', { path });
