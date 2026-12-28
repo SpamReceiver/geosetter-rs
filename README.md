@@ -31,6 +31,10 @@ An independent project, not affiliated with or endorsed by GeoSetter. See [Ackno
 
 - Click what was photographed to store direction, view point and distance. The map shows what each photo covers.
 
+**Remove the location** (desktop app)
+
+- Take position, altitude, direction and, if you like, place names such as city and country out of the selected photos. You can review and undo this before saving. After saving, the app names the files that still hold the location, such as the kept originals.
+
 **Save safely**
 
 - The desktop app lists every change for review before it writes, can undo unsaved changes, and shows progress and a busy mouse cursor while it reads or saves. The command line tool only previews unless told to write.
@@ -79,6 +83,13 @@ To record where the camera pointed, select placed photos, choose **Set direction
 - Drag the round view point to correct the direction. Hold Alt to keep the angle and change only the distance.
 - If a photo with a view point is moved, its direction follows. A direction without a view point, as phones store it, stays as it is.
 - Directions are written relative to true north, with the view point and its distance.
+
+To take the location out of photos, select them and choose **Remove location**, then **Review and save**. This removes all GPS data and the place names in IPTC and XMP; untick the box in the review to keep the names.
+
+- The kept `_original` files still hold the location. Delete them before you pass on the folder.
+- RAW files are never written, so a location that the camera stored in them stays. Only their XMP sidecar is changed.
+- Sidecars that other programs put next to a JPEG or TIFF are not changed, but the app checks them and names those with a location.
+- Titles, descriptions, keywords and file names are neither changed nor checked.
 
 To select several photos in the list, click the first and Shift-click the last. Ctrl-click (Cmd on a Mac) adds or removes one photo; Ctrl+Shift-click adds a range. On the map, Ctrl-click or Shift-click adds or removes one photo.
 

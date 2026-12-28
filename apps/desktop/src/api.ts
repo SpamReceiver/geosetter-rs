@@ -18,14 +18,21 @@ export type Photo = {
   view: LatLon | null;
   /** Horizontal field of view in degrees. */
   fov: number | null;
+  /** Names of places, such as city and country. */
+  places: string[];
+  /** There is a location that can be removed. */
+  removable: boolean;
+  /** A RAW file holds a location itself. It stays, because such files are never written. */
+  fixed: boolean;
   error: string | null;
 };
 /** `rest` is the number of photos left to read after a stop. */
 export type Reading = { photos: Photo[]; rest: number };
 export type Aim = { degrees: number; view: LatLon; metres: number };
-/** What is null stays as it is in the photo. */
-export type Change = { path: string; position: LatLon | null; ele: number | null; direction: Aim | null };
-export type Saved = { path: string; error: string | null };
+/** What is null stays as it is in the photo. `remove` takes the old location out first, `all` with the names of places. */
+export type Change = { path: string; remove: 'gps' | 'all' | null; position: LatLon | null; ele: number | null; direction: Aim | null };
+/** After a removal, `photo` is the photo as it is now and `left` names the files that still hold the location. */
+export type Saved = { path: string; error: string | null; photo: Photo | null; left: string[] };
 
 /** Unix seconds, latitude, longitude, altitude. */
 export type TrackPoint = [number, number, number, number | null];
