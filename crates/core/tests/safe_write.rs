@@ -1,5 +1,8 @@
 //! These tests need ExifTool 12.58 or newer on the PATH.
-use geosetter_core::{exif::write_position, track::Point};
+use geosetter_core::{
+    exif::{self, thumbnail, write_position, Direction},
+    track::Point,
+};
 use std::fs::{self, FileTimes};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -160,9 +163,57 @@ mod unix {
 fn reads_back_the_written_position() {
     let f = photo("info");
     write(&f);
-    let info = geosetter_core::exif::read_info("exiftool", &f).unwrap();
+    let info = exif::read_info("exiftool", &f).unwrap();
     assert_eq!(info.offset.as_deref(), Some("+02:00"));
     let (lat, lon) = info.position.unwrap();
     assert!((lat - P.lat).abs() < 1e-6 && (lon - P.lon).abs() < 1e-6);
     assert!((info.ele.unwrap() - P.ele.unwrap()).abs() < 0.01);
+}
+
+#[test]
+fn writes_the_direction_and_nothing_else() {
+    let f = photo("direction");
+    write(&f);
+    let before = exif::read_info("exiftool", &f).unwrap();
+    assert_eq!((before.direction, before.view), (None, None));
+    let d = Direction {
+        degrees: 359.996, // rounds up to a full turn
+        view: (-33.5, -70.123456),
+        metres: 5560.4,
+    };
+    exif::write("exiftool", &f, None, Some(&d), None).unwrap();
+    let after = exif::read_info("exiftool", &f).unwrap();
+    assert_eq!(after.direction, Some(0.0));
+    assert!(!after.magnetic);
+    let (lat, lon) = after.view.unwrap();
+    assert!((lat - d.view.0).abs() < 1e-6 && (lon - d.view.1).abs() < 1e-6);
+    assert_eq!((after.position, after.ele), (before.position, before.ele));
+}
+
+#[test]
+fn reads_position_and_direction_from_the_sidecar() {
+    let jpg = photo("sidecar");
+    // The content is not looked at: only the name decides where the data goes.
+    let raw = jpg.with_extension("nef");
+    fs::rename(&jpg, &raw).unwrap();
+    let original = fs::read(&raw).unwrap();
+    let d = Direction {
+        degrees: 123.45,
+        view: (-33.6, -70.0),
+        metres: 12_345.0,
+    };
+    let file = exif::write("exiftool", &raw, Some(&P), Some(&d), None).unwrap();
+    assert_eq!(file, raw.with_extension("xmp"));
+    assert_eq!(fs::read(&raw).unwrap(), original);
+    let info = exif::read_info("exiftool", &raw).unwrap();
+    assert_eq!(info.position, Some((P.lat, P.lon)));
+    assert!((info.ele.unwrap() - P.ele.unwrap()).abs() < 0.01);
+    assert_eq!((info.direction, info.view), (Some(123.45), Some(d.view)));
+}
+
+#[test]
+fn thumbnail_comes_with_the_shape_of_the_photo() {
+    let found = thumbnail("exiftool", &photo("thumbnail")).unwrap();
+    assert!(found.jpeg.unwrap().starts_with("/9j/"));
+    assert_eq!(found.size, Some((160.0, 120.0)));
 }

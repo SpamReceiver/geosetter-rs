@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { Channel, invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
 
 export type LatLon = [number, number];
@@ -10,9 +10,19 @@ export type Photo = {
   offset: string | null;
   position: LatLon | null;
   ele: number | null;
+  /** Where the camera pointed, in degrees clockwise from north. */
+  direction: number | null;
+  /** `direction` counts from magnetic instead of true north. */
+  magnetic: boolean;
+  /** What was photographed. */
+  view: LatLon | null;
+  /** Horizontal field of view in degrees. */
+  fov: number | null;
   error: string | null;
 };
-export type Change = { path: string; lat: number; lon: number; ele: number | null };
+export type Aim = { degrees: number; view: LatLon; metres: number };
+/** What is null stays as it is in the photo. */
+export type Change = { path: string; position: LatLon | null; ele: number | null; direction: Aim | null };
 export type Saved = { path: string; error: string | null };
 
 /** Unix seconds, latitude, longitude, altitude. */
@@ -21,6 +31,10 @@ export type Shot = { path: string; taken: string | null; zone: string | null };
 export type Match = { path: string; time: number | null; position: LatLon | null; ele: number | null };
 export type Pass = { time: number; metres: number };
 
+/** Photos done so far and photos in total. */
+export type Progress = [number, number];
+type OnProgress = (progress: Progress) => void;
+
 export async function pickFolder(): Promise<string | null> {
   return open({ directory: true });
 }
@@ -28,9 +42,15 @@ export async function pickTracks(): Promise<string[] | null> {
   const extensions = ['gpx', 'kml', 'json', 'geojson', 'csv'];
   return open({ multiple: true, filters: [{ name: 'GPS tracks', extensions }] });
 }
-export const openFolder = (folder: string) => invoke<Photo[]>('open_folder', { folder });
+export const openFolder = (folder: string, onProgress: OnProgress) =>
+  invoke<Photo[]>('open_folder', { folder, progress: new Channel(onProgress) });
 export const thumbnail = (path: string) => invoke<string | null>('thumbnail', { path });
-export const save = (changes: Change[]) => invoke<Saved[]>('save', { changes });
+/** The bytes of a JPEG; empty if the photo has no preview. */
+export const preview = (path: string) => invoke<ArrayBuffer>('preview', { path });
+/** Every tag of the photo by its ExifTool name, formatted for reading. */
+export const metadata = (path: string) => invoke<Record<string, string>>('metadata', { path });
+export const save = (changes: Change[], onProgress: OnProgress) =>
+  invoke<Saved[]>('save', { changes, progress: new Channel(onProgress) });
 export const loadTrack = (paths: string[]) => invoke<TrackPoint[]>('load_track', { paths });
 export const matchTrack = (shots: Shot[], correction: number, maxGap: number) =>
   invoke<Match[]>('match_track', { shots, correction, maxGap });

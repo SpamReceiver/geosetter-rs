@@ -1,12 +1,13 @@
 //! ExifTool access. Arguments go through stdin, never through a shell.
 use crate::{safe, track::Point};
 use anyhow::{bail, Context, Result};
-use serde_json::{Map, Value};
+use serde_json::{value::RawValue, Map, Value};
+use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-fn run(tool: &str, args: &[String]) -> Result<(String, String)> {
+fn run_bytes(tool: &str, args: &[String]) -> Result<(Vec<u8>, String)> {
     if args.iter().any(|a| a.contains(['\n', '\r'])) {
         bail!("line break in ExifTool argument");
     }
@@ -34,7 +35,12 @@ fn run(tool: &str, args: &[String]) -> Result<(String, String)> {
     if !out.status.success() {
         bail!("ExifTool: {messages}");
     }
-    Ok((String::from_utf8(out.stdout)?, messages))
+    Ok((out.stdout, messages))
+}
+
+fn run(tool: &str, args: &[String]) -> Result<(String, String)> {
+    let (out, messages) = run_bytes(tool, args)?;
+    Ok((String::from_utf8(out)?, messages))
 }
 
 /// Absolute paths cannot be mistaken for options or comments.
@@ -155,48 +161,114 @@ fn has_hash(tags: &Map<String, Value>) -> bool {
     tags.keys().any(|k| k.ends_with(":ImageDataHash"))
 }
 
-/// Writes on a checked copy that then replaces the file; see `safe`.
-/// On any error or warning the original stays as it was.
+/// Where the camera pointed.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Direction {
+    /// Clockwise from true north.
+    pub degrees: f64,
+    /// Latitude and longitude of what was photographed.
+    pub view: (f64, f64),
+    /// Distance to it.
+    pub metres: f64,
+}
+
+/// (group, tag, value as given to ExifTool with -n, i.e. without conversion)
+type Want = Vec<(&'static str, &'static str, String)>;
+
+fn want_position(p: &Point, sidecar: bool, want: &mut Want) {
+    want.push(("XMP", "GPSLatitude", p.lat.to_string()));
+    want.push(("XMP", "GPSLongitude", p.lon.to_string()));
+    if !sidecar {
+        let (ns, ew) = hemispheres(p.lat, p.lon);
+        want.push(("EXIF", "GPSLatitude", p.lat.abs().to_string()));
+        want.push(("EXIF", "GPSLatitudeRef", ns));
+        want.push(("EXIF", "GPSLongitude", p.lon.abs().to_string()));
+        want.push(("EXIF", "GPSLongitudeRef", ew));
+    }
+    if let Some(e) = p.ele {
+        for group in groups(sidecar) {
+            want.push((group, "GPSAltitude", e.abs().to_string()));
+            want.push((group, "GPSAltitudeRef", u8::from(e < 0.0).to_string()));
+        }
+    }
+}
+
+/// Bearing and distance are written too, so that older ones cannot contradict the new view point.
+fn want_direction(d: &Direction, sidecar: bool, want: &mut Want) {
+    let (lat, lon) = d.view;
+    want.push(("XMP", "GPSDestLatitude", lat.to_string()));
+    want.push(("XMP", "GPSDestLongitude", lon.to_string()));
+    if !sidecar {
+        let (ns, ew) = hemispheres(lat, lon);
+        want.push(("EXIF", "GPSDestLatitude", lat.abs().to_string()));
+        want.push(("EXIF", "GPSDestLatitudeRef", ns));
+        want.push(("EXIF", "GPSDestLongitude", lon.abs().to_string()));
+        want.push(("EXIF", "GPSDestLongitudeRef", ew));
+    }
+    let degrees = ((d.degrees * 100.0).round() / 100.0).rem_euclid(360.0);
+    let km = d.metres.round() / 1000.0;
+    for group in groups(sidecar) {
+        for (tag, value) in [
+            ("GPSImgDirection", degrees.to_string()),
+            ("GPSImgDirectionRef", "T".into()),
+            ("GPSDestBearing", degrees.to_string()),
+            ("GPSDestBearingRef", "T".into()),
+            ("GPSDestDistance", km.to_string()),
+            ("GPSDestDistanceRef", "K".into()),
+        ] {
+            want.push((group, tag, value));
+        }
+    }
+}
+
+fn groups(sidecar: bool) -> &'static [&'static str] {
+    if sidecar {
+        &["XMP"]
+    } else {
+        &["XMP", "EXIF"]
+    }
+}
+
+fn hemispheres(lat: f64, lon: f64) -> (String, String) {
+    (
+        if lat < 0.0 { "S" } else { "N" }.into(),
+        if lon < 0.0 { "W" } else { "E" }.into(),
+    )
+}
+
+/// Writes the position and, if the photo does not store one, the UTC offset.
 pub fn write_position(
     tool: &str,
     photo: &Path,
     p: &Point,
     offset: Option<&str>,
 ) -> Result<PathBuf> {
+    write(tool, photo, Some(p), None, offset)
+}
+
+/// Writes on a checked copy that then replaces the file; see `safe`.
+/// On any error or warning the original stays as it was.
+/// Whatever is `None` is left as it is in the photo.
+pub fn write(
+    tool: &str,
+    photo: &Path,
+    position: Option<&Point>,
+    direction: Option<&Direction>,
+    offset: Option<&str>,
+) -> Result<PathBuf> {
     let (file, sidecar) = target(photo);
-    let (south, west) = (p.lat < 0.0, p.lon < 0.0);
-    // (group, tag, value as given to ExifTool with -n, i.e. without conversion)
-    let mut want = vec![
-        ("XMP", "GPSLatitude", p.lat.to_string()),
-        ("XMP", "GPSLongitude", p.lon.to_string()),
-    ];
-    let ele = p
-        .ele
-        .map(|e| (e.abs().to_string(), u8::from(e < 0.0).to_string()));
-    if let Some((e, r)) = &ele {
-        want.push(("XMP", "GPSAltitude", e.clone()));
-        want.push(("XMP", "GPSAltitudeRef", r.clone()));
+    let mut want = Want::new();
+    if let Some(p) = position {
+        want_position(p, sidecar, &mut want);
     }
-    if !sidecar {
-        want.push(("EXIF", "GPSLatitude", p.lat.abs().to_string()));
-        want.push((
-            "EXIF",
-            "GPSLatitudeRef",
-            if south { "S" } else { "N" }.into(),
-        ));
-        want.push(("EXIF", "GPSLongitude", p.lon.abs().to_string()));
-        want.push((
-            "EXIF",
-            "GPSLongitudeRef",
-            if west { "W" } else { "E" }.into(),
-        ));
-        if let Some((e, r)) = &ele {
-            want.push(("EXIF", "GPSAltitude", e.clone()));
-            want.push(("EXIF", "GPSAltitudeRef", r.clone()));
-        }
-        if let Some(o) = offset {
-            want.push(("EXIF", "OffsetTimeOriginal", o.to_owned()));
-        }
+    if let Some(d) = direction {
+        want_direction(d, sidecar, &mut want);
+    }
+    if let Some(o) = offset.filter(|_| !sidecar) {
+        want.push(("EXIF", "OffsetTimeOriginal", o.to_owned()));
+    }
+    if want.is_empty() {
+        bail!("nothing to write");
     }
     let written: Vec<&str> = want.iter().map(|w| w.1).collect();
     let sets = || want.iter().map(|(g, t, v)| format!("-{g}:{t}={v}"));
@@ -266,6 +338,14 @@ pub struct Info {
     pub position: Option<(f64, f64)>,
     /// Metres above sea level.
     pub ele: Option<f64>,
+    /// Where the camera pointed, in degrees clockwise from north.
+    pub direction: Option<f64>,
+    /// `direction` counts from magnetic instead of true north.
+    pub magnetic: bool,
+    /// Latitude and longitude of what was photographed.
+    pub view: Option<(f64, f64)>,
+    /// Horizontal field of view in degrees, if the focal length and sensor size are known.
+    pub fov: Option<f64>,
 }
 
 fn info(path: &Path, v: &Value) -> Info {
@@ -280,18 +360,32 @@ fn info(path: &Path, v: &Value) -> Info {
             .map(str::to_owned),
         position: num("GPSLatitude").zip(num("GPSLongitude")),
         ele: num("GPSAltitude"),
+        direction: num("GPSImgDirection").map(|d| d.rem_euclid(360.0)),
+        magnetic: v["GPSImgDirectionRef"].as_str() == Some("M"),
+        view: num("GPSDestLatitude").zip(num("GPSDestLongitude")),
+        // A focus distance may follow the angle.
+        fov: num("FOV").or_else(|| v["FOV"].as_str()?.split(' ').next()?.parse().ok()),
     }
 }
 
-/// Reads one photo. Positions of RAW and other files come from their sidecar if there is one.
+/// Reads one photo. Position and direction of RAW and other files come from their sidecar if there is one.
 pub fn read_info(tool: &str, photo: &Path) -> Result<Info> {
-    // Composite GPS values carry the sign of the hemisphere reference.
+    // Without a group ExifTool prefers its composite values, which carry the sign of the
+    // hemisphere reference. Sidecars have no composites for these; their own values are signed.
     let gps = [
-        "-Composite:GPSLatitude",
-        "-Composite:GPSLongitude",
+        "-GPSLatitude",
+        "-GPSLongitude",
         "-Composite:GPSAltitude",
+        "-GPSImgDirection",
+        "-GPSImgDirectionRef",
+        "-GPSDestLatitude",
+        "-GPSDestLongitude",
     ];
-    let mut tags = vec!["-EXIF:DateTimeOriginal", "-EXIF:OffsetTimeOriginal"];
+    let mut tags = vec![
+        "-EXIF:DateTimeOriginal",
+        "-EXIF:OffsetTimeOriginal",
+        "-Composite:FOV",
+    ];
     tags.extend(gps);
     let mut out = info(photo, &read_json(tool, photo, &tags)?);
     let (file, sidecar) = target(photo);
@@ -300,17 +394,139 @@ pub fn read_info(tool: &str, photo: &Path) -> Result<Info> {
         if side.position.is_some() {
             (out.position, out.ele) = (side.position, side.ele);
         }
+        if side.direction.is_some() {
+            (out.direction, out.magnetic, out.view) = (side.direction, side.magnetic, side.view);
+        }
     }
     Ok(out)
 }
 
-/// The preview JPEG that the camera embedded, as base64, if there is one.
-pub fn thumbnail(tool: &str, photo: &Path) -> Result<Option<String>> {
-    let v = read_json(tool, photo, &["-b", "-ThumbnailImage"])?;
-    Ok(v["ThumbnailImage"]
-        .as_str()
-        .and_then(|s| s.strip_prefix("base64:"))
-        .map(str::to_owned))
+/// What is needed to show a small version of a photo.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Thumbnail {
+    /// The small JPEG that many cameras embed, as base64.
+    pub jpeg: Option<String>,
+    /// Width and height of the photo itself, before any rotation.
+    pub size: Option<(f64, f64)>,
+    /// EXIF orientation, 1 to 8.
+    pub orientation: Option<u8>,
+}
+
+pub fn thumbnail(tool: &str, photo: &Path) -> Result<Thumbnail> {
+    let tags = [
+        "-b",
+        "-ThumbnailImage",
+        "-Composite:ImageSize",
+        "-IFD0:Orientation",
+    ];
+    let v = read_json(tool, photo, &tags)?;
+    let size = v["ImageSize"].as_str().and_then(|s| {
+        let (w, h) = s.split_once([' ', 'x'])?;
+        let (w, h): (f64, f64) = (w.parse().ok()?, h.parse().ok()?);
+        (w > 0.0 && h > 0.0).then_some((w, h))
+    });
+    Ok(Thumbnail {
+        jpeg: binary(&v["ThumbnailImage"]),
+        size,
+        orientation: v["Orientation"].as_u64().and_then(|o| o.try_into().ok()),
+    })
+}
+
+/// Another JPEG embedded in a photo, such as `PreviewImage`.
+pub fn embedded(tool: &str, photo: &Path, tag: &str) -> Result<Option<Vec<u8>>> {
+    let (jpeg, _) = run_bytes(tool, &["-b".to_owned(), format!("-{tag}"), arg(photo)?])?;
+    Ok(jpeg.starts_with(&[0xFF, 0xD8]).then_some(jpeg))
+}
+
+fn binary(v: &Value) -> Option<String> {
+    v.as_str()?.strip_prefix("base64:").map(str::to_owned)
+}
+
+/// Every tag of a photo by name, formatted for reading. Where a name occurs more than once,
+/// ExifTool picks the value. XMP of a sidecar replaces the photo's own.
+pub fn metadata(tool: &str, photo: &Path) -> Result<BTreeMap<String, String>> {
+    let read = |file: &Path, tags: &str| -> Result<BTreeMap<String, String>> {
+        let args = ["-j".to_owned(), tags.to_owned(), arg(file)?];
+        parse_tags(&run(tool, &args)?.0)
+    };
+    let mut out = read(photo, "-all")?;
+    let (file, sidecar) = target(photo);
+    if sidecar && file.exists() {
+        out.extend(read(&file, "-XMP:all")?);
+    }
+    Ok(out)
+}
+
+fn parse_tags(json: &str) -> Result<BTreeMap<String, String>> {
+    // Raw values, because a number such as 1.10 has to stay as ExifTool wrote it.
+    let files: Vec<BTreeMap<String, &RawValue>> = serde_json::from_str(json)?;
+    let tags = files.into_iter().next().context("no tags")?;
+    Ok(tags
+        .into_iter()
+        .filter(|(name, _)| name != "SourceFile")
+        .map(|(name, value)| (name, text(value)))
+        .filter(|(_, v)| !v.trim().is_empty() && !v.starts_with("(Binary data "))
+        .collect())
+}
+
+fn text(value: &RawValue) -> String {
+    let raw = value.get();
+    if let Ok(s) = serde_json::from_str::<String>(raw) {
+        s
+    } else if let Ok(list) = serde_json::from_str::<Vec<&RawValue>>(raw) {
+        list.into_iter().map(text).collect::<Vec<_>>().join(", ")
+    } else {
+        raw.to_owned()
+    }
+}
+
+/// A JPEG of the photo that is large enough to look at: the file itself or, for other
+/// formats, the best preview that the camera embedded.
+pub fn preview(tool: &str, photo: &Path) -> Result<Option<Vec<u8>>> {
+    let ext = photo.extension().and_then(|e| e.to_str()).unwrap_or("");
+    if ext.eq_ignore_ascii_case("jpg") || ext.eq_ignore_ascii_case("jpeg") {
+        return Ok(Some(std::fs::read(photo)?));
+    }
+    for tag in ["JpgFromRaw", "PreviewImage", "OtherImage", "ThumbnailImage"] {
+        if let Some(jpeg) = embedded(tool, photo, tag)? {
+            let v = read_json(tool, photo, &["-Orientation"])?;
+            return Ok(Some(orient(jpeg, v["Orientation"].as_u64())));
+        }
+    }
+    Ok(None)
+}
+
+/// Embedded previews often leave the orientation to the file around them. This adds it to a
+/// JPEG that has no Exif data of its own, so that every viewer turns it the right way up.
+fn orient(jpeg: Vec<u8>, orientation: Option<u64>) -> Vec<u8> {
+    let turn = match orientation {
+        Some(o @ 2..=8) => o as u8,
+        _ => return jpeg,
+    };
+    if has_exif(&jpeg) {
+        return jpeg;
+    }
+    let mut out = vec![0xFF, 0xD8, 0xFF, 0xE1, 0, 34];
+    out.extend(b"Exif\0\0MM\0*\0\0\0\x08"); // big-endian TIFF, directory at byte 8
+    out.extend([0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, turn, 0, 0]); // Orientation, one SHORT
+    out.extend([0, 0, 0, 0]); // no further directory
+    out.extend(&jpeg[2..]);
+    out
+}
+
+fn has_exif(jpeg: &[u8]) -> bool {
+    let mut at = 2;
+    // Walk the segments up to the start of the image data.
+    while let Some(&[0xFF, kind, high, low]) = jpeg.get(at..at + 4) {
+        if kind == 0xDA {
+            break;
+        }
+        if kind == 0xE1 && jpeg[at + 4..].starts_with(b"Exif\0") {
+            return true;
+        }
+        at += 2 + usize::from(u16::from_be_bytes([high, low]));
+    }
+    false
 }
 
 #[cfg(test)]
@@ -328,5 +544,34 @@ mod tests {
         assert_eq!(at(winter, "-03:30") - at(winter, "UTC"), 12_600);
         assert!(instant("0000:00:00 00:00:00", "UTC").is_err());
         assert!(instant(summer, "Nowhere/Land").is_err());
+    }
+
+    #[test]
+    fn keeps_metadata_values_as_written() {
+        let json = r#"[{"SourceFile": "a.jpg", "Software": 1.10, "Keywords": ["Meer", 2026],
+            "Title": "\"A\"", "Artist": " ", "ThumbnailImage": "(Binary data 9 bytes, use -b option to extract)"}]"#;
+        let tags = parse_tags(json).unwrap();
+        let tags: Vec<_> = tags.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        assert_eq!(
+            tags,
+            [
+                ("Keywords", "Meer, 2026"),
+                ("Software", "1.10"),
+                ("Title", "\"A\"")
+            ]
+        );
+    }
+
+    #[test]
+    fn adds_a_missing_orientation() {
+        let plain = vec![0xFF, 0xD8, 0xFF, 0xDB, 0, 3, 0, 0xFF, 0xDA, 0, 2];
+        assert_eq!(orient(plain.clone(), Some(1)), plain);
+        assert_eq!(orient(plain.clone(), None), plain);
+        let turned = orient(plain.clone(), Some(6));
+        assert!(has_exif(&turned));
+        assert_eq!(turned[38..], plain[2..]);
+        // One that is there already wins.
+        assert_eq!(orient(turned.clone(), Some(8)), turned);
+        assert!(!has_exif(&[0xFF, 0xD8, 0xFF]));
     }
 }

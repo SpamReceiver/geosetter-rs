@@ -10,6 +10,9 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 geosetter-core = { path = "../../../crates/core" }
+anyhow = "1"
+base64 = "0.23"
+image = { version = "0.25", default-features = false, features = ["jpeg", "tiff"] }
 serde = { version = "1", features = ["derive"] }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"

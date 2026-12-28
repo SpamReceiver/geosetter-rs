@@ -4,6 +4,39 @@ Cross-platform photo geotagging in Rust. Early prototype: core library, command 
 
 An independent project, not affiliated with or endorsed by GeoSetter. See [Acknowledgements](#acknowledgements).
 
+## Features
+
+**Place photos on the map** (desktop app)
+
+- Open a folder of JPEG, TIFF or RAW photos (DNG, CR2, CR3, NEF, ARW, ORF, RW2, RAF) and see them as upright thumbnails and as dots on the map.
+- Set a marker on the map, or take it from another photo, and assign it to all selected photos. Step back and forth through earlier marker positions.
+- Click a photo on the map to select it and scroll the list to it.
+- List only the photos without a location.
+- See the last selected photo in a large preview with its metadata, and choose which fields appear. Metadata other than location and direction are only shown, not edited.
+- Resize the photo list, the map, the preview and the metadata; hide or move the last two. The layout is remembered.
+
+**Match photos to a GPS track** (desktop app and command line)
+
+- Read GPX, KML, GeoJSON and CSV tracks and place photos by their capture time, with positions and altitudes worked out between track points.
+- In the desktop app: load several track files at once, choose the camera time zone, and correct a wrong camera clock with a slider or a reference photo.
+
+**Record where the camera pointed** (desktop app)
+
+- Click what was photographed to store direction, view point and distance. The map shows what each photo covers.
+
+**Save safely**
+
+- The desktop app lists every change for review before it writes, can undo unsaved changes and shows progress. The command line tool only previews unless told to write.
+- JPEG and TIFF are changed through a checked copy, and the first original is kept. RAW files are never written; their data goes to an XMP sidecar. See [How files are written](#how-files-are-written).
+
+**Platforms**
+
+- Windows: an installer that includes ExifTool. macOS and Linux: build from source.
+
+Not possible yet: correcting capture times, looking up place names, searching for places, exporting tracks or maps.
+
+## Command line
+
 Requires Rust 1.89 or newer and [ExifTool](https://exiftool.org) (12.58 or newer, preferably the current production release).
 
     cargo test
@@ -26,6 +59,17 @@ Or place photos by their capture time: choose **Match all to a track** (or selec
 - Photos outside the track, in long gaps or already placed stay as they are, unless you choose to replace positions.
 - CSV files need a header with time, latitude and longitude columns; common English and German names are recognised.
 - Only position and altitude are written. The capture time in the photo is not corrected.
+
+To record where the camera pointed, select placed photos, choose **Set direction** and click what you photographed. Each photo gets its own angle to that point.
+
+- The map shows what each photo covers: pink for the photo selected last, blue for the others. The width follows the focal length, or a 50 mm lens if it is unknown.
+- Drag the round view point to correct the direction. Hold Alt to keep the angle and change only the distance.
+- If a photo with a view point is moved, its direction follows. A direction without a view point, as phones store it, stays as it is.
+- Directions are written relative to true north, with the view point and its distance.
+
+Choose **Only without location** above the photo list to hide photos that already have a position. Selected photos stay listed.
+
+**Preview** and **Metadata** show the last selected photo. Hide them, move them beside or below the map, swap them or drag their edges; **Fields** chooses the metadata. The layout is remembered. RAW and TIFF files show the JPEG that the camera embedded, if there is one.
 
 Map tiles come from [OpenFreeMap](https://openfreemap.org) and need a network connection.
 
