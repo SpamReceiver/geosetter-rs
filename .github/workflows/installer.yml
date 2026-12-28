@@ -1,0 +1,71 @@
+name: Windows installer
+
+# Builds the installer, installs it and tries the installed app.
+on:
+  pull_request:
+    paths: [apps/desktop/**, crates/core/**, Cargo.lock, .github/workflows/installer.yml]
+  workflow_call: # the release workflow adds the installer to the draft
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: installer-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+        shell: bash
+      - name: Build
+        shell: bash
+        working-directory: apps/desktop
+        run: |
+          npm ci
+          npm run installer
+          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "geosetter-desktop") | .version' | tr -d '\r')
+          mkdir ../../dist
+          cp ../../target/release/bundle/nsis/*-setup.exe "../../dist/geosetter-rs-v$version-x86_64-pc-windows-msvc-setup.exe"
+      - name: Install and try the app
+        shell: pwsh
+        run: |
+          $setup = (Get-Item dist/*-setup.exe).FullName
+          # A space and an umlaut, as in real user and folder names. /D must be last and unquoted.
+          $app = "$env:RUNNER_TEMP\Jörg Test\app"
+          $photos = "$env:RUNNER_TEMP\Jörg Test\Fotos"
+          $p = Start-Process $setup -ArgumentList "/S /D=$app" -Wait -PassThru
+          if ($p.ExitCode) { throw "installer ended with $($p.ExitCode)" }
+          Get-ChildItem $app
+          if (Get-Command exiftool -ErrorAction SilentlyContinue) { throw "ExifTool is on the PATH; the test would prove nothing" }
+          New-Item -ItemType Directory $photos | Out-Null
+          Copy-Item crates/core/tests/data/photo.jpg $photos
+          # Runners are elevated, and there WebView2 takes the test's debugging port only from a machine policy.
+          $policy = "HKLM:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"
+          New-Item $policy -Force | Out-Null
+          Set-ItemProperty $policy "geosetter-desktop.exe" "--remote-debugging-port=9222"
+          node apps/desktop/test-installed.mjs "$app\geosetter-desktop.exe" $photos screenshots
+          if ($LASTEXITCODE) { throw "the installed app failed the test" }
+          Start-Process "$app\uninstall.exe" -ArgumentList "/S" -Wait
+          # The uninstaller continues in a copy of itself.
+          for ($i = 0; (Test-Path "$app\geosetter-desktop.exe") -and $i -lt 30; $i++) { Start-Sleep 1 }
+          if (Test-Path "$app\geosetter-desktop.exe") { throw "the app is still there after uninstalling" }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: screenshots
+          path: screenshots
+          if-no-files-found: ignore
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-installer-x86_64
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 30

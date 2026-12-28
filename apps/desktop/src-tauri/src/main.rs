@@ -8,13 +8,25 @@ use geosetter_core::{
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use tauri::State;
 
-const EXIFTOOL: &str = "exiftool";
 const EXTENSIONS: [&str; 12] = [
     "jpg", "jpeg", "tif", "tiff", "dng", "cr2", "cr3", "nef", "arw", "orf", "rw2", "raf",
 ];
+
+/// The copy that the Windows installer puts next to the app, otherwise the one on the `PATH`.
+fn exiftool() -> &'static str {
+    static TOOL: OnceLock<String> = OnceLock::new();
+    TOOL.get_or_init(|| {
+        std::env::current_exe()
+            .ok()
+            .map(|app| app.with_file_name("exiftool").join("exiftool.exe"))
+            .filter(|tool| tool.is_file())
+            .and_then(|tool| tool.to_str().map(str::to_owned))
+            .unwrap_or_else(|| "exiftool".into())
+    })
+}
 
 /// The photos of the open folder. The window can only touch these.
 #[derive(Default)]
@@ -103,7 +115,7 @@ fn read(path: PathBuf) -> Photo {
         .unwrap_or_default()
         .to_string_lossy()
         .into_owned();
-    match exif::read_info(EXIFTOOL, &path) {
+    match exif::read_info(exiftool(), &path) {
         Ok(i) => Photo {
             path,
             name,
@@ -150,7 +162,7 @@ fn open_folder(folder: PathBuf, opened: State<Opened>) -> Result<Vec<Photo>, Str
 #[tauri::command(async)]
 fn thumbnail(path: PathBuf, opened: State<Opened>) -> Result<Option<String>, String> {
     known(&opened, &path)?;
-    exif::thumbnail(EXIFTOOL, &path).map_err(|e| format!("{e:#}"))
+    exif::thumbnail(exiftool(), &path).map_err(|e| format!("{e:#}"))
 }
 
 fn write(change: &Change) -> Result<(), String> {
@@ -163,7 +175,7 @@ fn write(change: &Change) -> Result<(), String> {
         lon: change.lon,
         ele: change.ele,
     };
-    exif::write_position(EXIFTOOL, &change.path, &point, None).map_err(|e| format!("{e:#}"))?;
+    exif::write_position(exiftool(), &change.path, &point, None).map_err(|e| format!("{e:#}"))?;
     Ok(())
 }
 
