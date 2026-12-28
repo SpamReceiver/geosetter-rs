@@ -84,6 +84,7 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    environment: release # add required reviewers under Settings > Environments
     permissions:
       contents: write # create the draft release
       id-token: write # sign the build provenance
