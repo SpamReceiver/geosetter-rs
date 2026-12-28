@@ -38,6 +38,9 @@ jobs:
 
   ci:
     needs: check-tag
+    permissions:
+      contents: read
+      actions: read # for "CI passed"
     uses: ./.github/workflows/ci.yml
 
   build:
