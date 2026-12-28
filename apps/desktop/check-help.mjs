@@ -34,7 +34,7 @@ for (const file of readdirSync(src)) {
   }
 }
 
-const help = read('help.html').replace(/<!--.*?-->/gs, '');
+const help = read('help.html');
 const inHelp = new Set([...help.matchAll(/<b>(.*?)<\/b>/gs)].flatMap((m) => m[1].split('…')).map(clean).filter(Boolean));
 const topics = new Set([...help.matchAll(/<section id="(.*?)"/g)].map((m) => m[1]));
 
