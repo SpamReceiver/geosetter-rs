@@ -15,6 +15,7 @@ An independent project, not affiliated with or endorsed by GeoSetter. See [Ackno
 - Click a photo on the map to select it and scroll the list to it.
 - List only the photos without a location.
 - See the last selected photo in a large preview with its metadata, and choose which fields appear. Metadata other than location and direction are only shown, not edited.
+- Choose the map style: streets, light, dark, topographic, satellite, or an own style or tile address. The choice is remembered.
 - Resize the photo list, the map, the preview and the metadata; hide or move the last two. The layout is remembered.
 
 **Match photos to a GPS track** (desktop app and command line)
@@ -81,7 +82,15 @@ Choose **Only without location** above the photo list to hide photos that alread
 
 **Preview** and **Metadata** show the last selected photo. Hide them, move them beside or below the map, swap them or drag their edges; **Fields** chooses the metadata. The layout is remembered. RAW and TIFF files show the JPEG that the camera embedded, if there is one.
 
-Map tiles come from [OpenFreeMap](https://openfreemap.org) and need a network connection.
+**Map style** changes the map background, which needs a network connection. No built-in style needs a key:
+
+| Style | Provider | Terms |
+| --- | --- | --- |
+| Streets (default), Streets bright, Light, Dark | [OpenFreeMap](https://openfreemap.org) | [Free, also commercially](https://openfreemap.org/tos/) |
+| Topographic | [OpenTopoMap](https://opentopomap.org) | CC BY-SA 3.0; the project asks bigger users to get in touch |
+| Satellite | [EOxCloudless 2025](https://cloudless.eox.at) | [CC BY-NC-SA 4.0](https://cloudless.eox.at/license-non-commercial), non-commercial use only |
+
+**Own map** takes the `https://` address of a MapLibre style, or of raster tiles with `{z}`, `{x}` and `{y}`. If a provider needs a key, it is part of that address and is stored unencrypted in the app's data on your computer. The window may therefore load data from any `https://` server, but runs only its own scripts.
 
 ### Windows installer
 

@@ -83,6 +83,20 @@ try {
   await sleep(3000);
   await shot('1-opened.png');
 
+  // Reported only: a map provider that is down must not stop a build.
+  for (const [name, host] of [['Dark', 'openfreemap.org/.*pbf'], ['Topographic', 'opentopomap'], ['Satellite', 'maps.eox.at'], ['Streets', 'openfreemap.org/.*pbf']]) {
+    await run('performance.clearResourceTimings()');
+    await click('Map style');
+    await until(`map style ${name}`, () =>
+      run(`(() => { const l = [...document.querySelectorAll('dialog label')].find((l) => l.querySelector('span')?.innerText === '${name}'); l?.click(); return !!l; })()`),
+    );
+    await click('Use this map');
+    await sleep(8000);
+    const loaded = await run(`performance.getEntriesByType('resource').filter((r) => /${host}/.test(r.name)).length`);
+    console.log(`map style ${name}: ${loaded} tiles requested; ${(await run(`document.querySelector('.empty').innerText`)) || 'shown'}`);
+    await shot(`style-${name}.png`);
+  }
+
   await run(`document.querySelector('.photo').click()`);
   const at = await run(`(() => { const r = document.querySelector('.canvas').getBoundingClientRect(); return { x: r.x + r.width / 3, y: r.y + r.height / 3 }; })()`);
   for (const type of ['mousePressed', 'mouseReleased'])
