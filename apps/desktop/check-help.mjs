@@ -34,6 +34,9 @@ for (const file of readdirSync(src)) {
   }
 }
 
+// The names of the metadata fields.
+for (const [, label] of read('fields.ts').matchAll(/label: '(.*?)'/g)) inApp.add(label);
+
 const help = read('help.html');
 const inHelp = new Set([...help.matchAll(/<b>(.*?)<\/b>/gs)].flatMap((m) => m[1].split('…')).map(clean).filter(Boolean));
 const topics = new Set([...help.matchAll(/<section id="(.*?)"/g)].map((m) => m[1]));

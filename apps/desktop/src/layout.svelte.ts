@@ -16,6 +16,7 @@ function start() {
     share: 45,
     fields: [
       '@name', '@taken', '@position', '@altitude', '@direction',
+      'Title', 'Description', 'Keywords', 'Artist', 'Copyright',
       'Model', 'LensID', 'ExposureTime', 'FNumber', 'ISO', 'FocalLength', 'ImageSize',
     ],
   };

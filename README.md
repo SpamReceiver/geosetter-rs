@@ -16,7 +16,8 @@ An independent project, not affiliated with or endorsed by GeoSetter. See [Ackno
 - Search the map for a place, an address or coordinates, and set the marker there.
 - Click a photo on the map to select it and scroll the list to it.
 - List only the photos without a location.
-- See the last selected photo in a large preview with its metadata, and choose which fields appear. Metadata other than location and direction are only shown, not edited.
+- See the last selected photo in a large preview with its metadata, and choose which fields appear.
+- Edit capture time, title, description, keywords, artist and copyright by double-clicking them. A pencil marks these fields; the others are only shown.
 - Choose the map style: streets, light, dark, topographic, satellite, or an own style or tile address. The choice is remembered.
 - Resize the photo list, the map, the preview and the metadata; hide or move the last two. The layout is remembered.
 - Continue where you left off: the app starts with the last folder, filter, map buttons and window size. This is stored on your computer only.
@@ -47,7 +48,7 @@ An independent project, not affiliated with or endorsed by GeoSetter. See [Ackno
 
 - Windows: an installer that includes ExifTool. macOS and Linux: build from source.
 
-Not possible yet: correcting capture times, writing place names into photos, exporting tracks or maps.
+Not possible yet: correcting the capture times of many photos at once, writing place names into photos, exporting tracks or maps.
 
 ## Command line
 
@@ -97,6 +98,13 @@ Choose **Only without location** above the photo list to hide photos that alread
 At the next start, the app opens the last folder again, with the same filter, map buttons, layout and window size. If the folder is not available, for example because its drive is not connected, the app starts without photos and says so. Unsaved changes, the selection and the marker are not kept.
 
 **Preview** and **Metadata** show the last selected photo. Hide them, move them beside or below the map, swap them or drag their edges; **Fields** chooses the metadata. The layout is remembered. RAW and TIFF files show the JPEG that the camera embedded, if there is one.
+
+Double-click a metadata field with a pencil to edit it for the photo shown, or click the pencil. Enter or a click elsewhere keeps the text, Esc drops it. Like a new position, it is written with **Review and save**.
+
+- A photo can hold the same text several times. XMP is always written, and EXIF where it has such a field. IPTC and the fields of Windows are updated if the photo has them; a copy that cannot hold the new text is removed.
+- The capture time keeps its UTC offset. Copies of it change along. Matching to a track uses the new time at once.
+- For RAW files, the text goes to the XMP sidecar. A text stored in the RAW file itself can be replaced there, but not removed.
+- Keyword hierarchies of other programs are not changed.
 
 To find a spot, type a place, an address or coordinates into the field on the map. Choosing a result moves the map and sets the marker.
 

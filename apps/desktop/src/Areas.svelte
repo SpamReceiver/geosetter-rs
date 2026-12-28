@@ -1,7 +1,9 @@
 <script lang="ts" module>
   import type { LatLon, Photo } from './api';
-  /** `at`, `ele` and the direction include unsaved changes. */
-  export type Shown = Photo & { at: LatLon | null };
+  /** An unsaved change of a field: the text in the file, the new one and its values. */
+  export type Edit = { label: string; was: string; now: string; values: string[] };
+  /** `at`, `ele`, `taken` and the direction include unsaved changes. */
+  export type Shown = Photo & { at: LatLon | null; texts: Record<string, Edit> };
 </script>
 
 <script lang="ts">
@@ -15,10 +17,11 @@
     photo: Shown | undefined;
     /** Counts up when photos were written, so that their metadata is read again. */
     saves: number;
+    onedit: (path: string, id: string, edit: Edit) => void;
     /** The map. It keeps its place while the areas around it move. */
     children: Snippet;
   };
-  let { photo, saves, children }: Props = $props();
+  let { photo, saves, onedit, children }: Props = $props();
 
   const TITLE = { preview: 'Preview', metadata: 'Metadata' };
   const MIN = { right: 200, bottom: 120 };
@@ -67,7 +70,7 @@
       {:else if name === 'preview'}
         <Preview path={photo.path} name={photo.name} />
       {:else}
-        <Metadata {photo} {saves} bind:choosing />
+        <Metadata {photo} {saves} {onedit} bind:choosing />
       {/if}
     </div>
   </section>
