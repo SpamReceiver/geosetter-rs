@@ -1,7 +1,7 @@
 <script lang="ts">
   import maplibregl from 'maplibre-gl';
   import { onMount } from 'svelte';
-  import type { LatLon, Photo } from './api';
+  import type { LatLon, Photo, Place } from './api';
   import { basemap } from './basemap.svelte';
   import { ahead, aim, cone } from './geo';
 
@@ -95,11 +95,6 @@
     map.setStyle(basemap.source, { diff: false });
   });
 
-  /** Centres the map on a place, close enough to recognise it. */
-  export function show(at: LatLon) {
-    map?.jumpTo({ center: lngLat(at), zoom: Math.max(map.getZoom(), 14) });
-  }
-
   export function fit(paths?: string[]) {
     const points = photos.filter((p) => p.at && (!paths || paths.includes(p.path)));
     if (!map || (!points.length && (paths || !lines.length))) return;
@@ -108,6 +103,15 @@
     points.forEach((p) => bounds.extend(lngLat(p.at!)));
     if (!paths) lines.flat().forEach((at) => bounds.extend(lngLat(at)));
     map.fitBounds(bounds, { padding: 60, maxZoom: 15, duration: 0 });
+  }
+
+  /** Shows all of an area, or a place close enough to recognise it. */
+  export function show({ at, area }: { at: LatLon; area?: Place['area'] }) {
+    if (!map) return;
+    map.resize(); // it can miss a change of its size, and would not be centred then
+    if (!area) return map.jumpTo({ center: lngLat(at), zoom: Math.max(map.getZoom(), 14) });
+    const [south, north, west, east] = area;
+    map.fitBounds([[west, south], [east, north]], { padding: 40, maxZoom: 16, duration: 0 });
   }
 
   $effect(() => {

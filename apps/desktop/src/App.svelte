@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ask, loadTrack, openFolder, pickFolder, pickTracks, save, type LatLon, type Photo, type Progress, type TrackPoint } from './api';
+  import { ask, loadTrack, openFolder, pickFolder, pickTracks, save, type LatLon, type Photo, type Place, type Progress, type TrackPoint } from './api';
   import { aim, formatDirection } from './geo';
   import Areas from './Areas.svelte';
   import { layout } from './layout.svelte';
@@ -7,6 +7,7 @@
   import Help from './Help.svelte';
   import Map from './Map.svelte';
   import MapStyle from './MapStyle.svelte';
+  import Search from './Search.svelte';
   import Match from './Match.svelte';
   import Thumb from './Thumb.svelte';
   import Divider from './Divider.svelte';
@@ -157,7 +158,12 @@
 
   function visit({ at, ele }: { at: LatLon; ele: number | null }) {
     place(at, ele);
-    map.show(at);
+    map.show({ at });
+  }
+
+  function found(result: Place) {
+    place(result.at);
+    map.show(result);
   }
 
   function assign() {
@@ -217,7 +223,8 @@
   }
 
   function openHelp() {
-    help = matching ? 'track' : styling ? 'style' : reviewing ? 'save' : aiming ? 'direction' : 'start';
+    const searching = document.activeElement?.closest('.search');
+    help = matching ? 'track' : styling ? 'style' : reviewing ? 'save' : searching ? 'search' : aiming ? 'direction' : 'start';
   }
 
   function key(e: KeyboardEvent) {
@@ -339,6 +346,7 @@
           bind:this={map} photos={shown} {selected} {marker} {showPhotos} {showDirection} {showDirections} {aiming}
           onplace={click} onpick={pickOnMap} onview={(path, view) => setView([path], view)}
         />
+        <Search onfound={found} />
         {#if showFavorites && !aiming}<Favorites marker={marker && trail[step]} onpick={visit} />{/if}
         <p class="hint" aria-live="polite">{hint}</p>
       </div>
@@ -414,7 +422,7 @@
   .toolbar { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 8px; background: var(--panel); }
   .gap { width: 12px; }
   .canvas { position: relative; flex: 1; }
-  .hint { position: absolute; left: 14px; top: 14px; margin: 0; max-width: 70%; padding: 10px 14px; border-radius: 6px; background: var(--ink); color: var(--panel); font-weight: 600; pointer-events: none; }
+  .hint { position: absolute; left: 10px; top: 66px; margin: 0; max-width: 70%; padding: 10px 14px; border-radius: 6px; background: var(--ink); color: var(--panel); font-weight: 600; pointer-events: none; }
   .hint:empty { display: none; }
   button { min-height: 36px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
   button:hover:not(:disabled) { background: var(--line); }

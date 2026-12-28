@@ -75,6 +75,23 @@
   </ul>
 </section>
 
+<section id="search" title="Search the map">
+  <p>Type a place, an address or coordinates into the field on the map and choose <b>Search</b>. Choose a result: the map moves there and the red marker is set. No photo changes until you choose <b>Assign to … photos</b>. <b>Previous</b> brings the earlier marker position back.</p>
+  <h3>Coordinates</h3>
+  <p>Latitude comes first, unless you write N, S, E or W. These all work:</p>
+  <ul>
+    <li><code>50.2083, 7.5</code> or <code>50,2083 7,5</code></li>
+    <li><code>50°12'30" N 7°30' E</code></li>
+  </ul>
+  <h3>What is sent</h3>
+  <ul>
+    <li>Places and addresses are looked up by nominatim.openstreetmap.org, a service of the OpenStreetMap Foundation. It receives the text you typed and the name and version of this app, and it sees your internet address, as every website does. Nothing about your photos is sent.</li>
+    <li>Text is sent only when you choose <b>Search</b> or press <kbd>Enter</kbd>, not while you type.</li>
+    <li>Coordinates are worked out on your computer and not sent. The map background is still loaded for the place you look at.</li>
+    <li>To use another server that runs Nominatim, open <b>Search service</b> below the field and enter its address under <b>Address of a Nominatim server</b>. Empty the field to go back to the usual one.</li>
+  </ul>
+</section>
+
 <section id="track" title="Match photos to a track">
   <p>If you carried a GPS logger or a phone that recorded your way, photos can be placed by their capture time.</p>
   <ol>
@@ -146,6 +163,7 @@
     <dt>The folder shows no photos</dt><dd>The app lists JPEG, TIFF, DNG, CR2, CR3, NEF, ARW, ORF, RW2 and RAF files directly in the folder. Subfolders are not included.</dd>
     <dt>The app says that it cannot start ExifTool</dt><dd>The Windows installer brings ExifTool with it. On other systems, install it from exiftool.org and open the folder again.</dd>
     <dt>The map stays empty</dt><dd>Check the internet connection, then try another <a href="#style">map style</a>. For an own map, check the address and the key. Some servers refuse requests from apps.</dd>
+    <dt>The search does not work</dt><dd>Check the internet connection. If the service refuses searches, wait a while or set another one. See <a href="#search">Search the map</a>.</dd>
     <dt>Some photos were not saved</dt><dd>The message at the bottom names each photo and the reason. These photos were not changed. Your changes to them are kept, so you can save again.</dd>
     <dt>A track places no photos</dt><dd>Check the camera time zone first, then the camera clock. The lines below the timeline show the times of the track and of the photos.</dd>
     <dt>A photo shows “No preview”</dt><dd>The file contains no picture that the app can show. You can still place it.</dd>

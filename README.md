@@ -12,6 +12,7 @@ An independent project, not affiliated with or endorsed by GeoSetter. See [Ackno
 - Set a marker on the map, or take it from another photo, and assign it to all selected photos. Step back and forth through earlier marker positions.
 - Select a range of photos in the list with a click and a Shift-click.
 - Save the marker as a named favorite, and use it again in any folder. Favorites stay on your computer.
+- Search the map for a place, an address or coordinates, and set the marker there.
 - Click a photo on the map to select it and scroll the list to it.
 - List only the photos without a location.
 - See the last selected photo in a large preview with its metadata, and choose which fields appear. Metadata other than location and direction are only shown, not edited.
@@ -40,7 +41,7 @@ An independent project, not affiliated with or endorsed by GeoSetter. See [Ackno
 
 - Windows: an installer that includes ExifTool. macOS and Linux: build from source.
 
-Not possible yet: correcting capture times, looking up place names, searching for places, exporting tracks or maps.
+Not possible yet: correcting capture times, writing place names into photos, exporting tracks or maps.
 
 ## Command line
 
@@ -81,6 +82,12 @@ To select several photos in the list, click the first and Shift-click the last. 
 Choose **Only without location** above the photo list to hide photos that already have a position. Selected photos stay listed.
 
 **Preview** and **Metadata** show the last selected photo. Hide them, move them beside or below the map, swap them or drag their edges; **Fields** chooses the metadata. The layout is remembered. RAW and TIFF files show the JPEG that the camera embedded, if there is one.
+
+To find a spot, type a place, an address or coordinates into the field on the map. Choosing a result moves the map and sets the marker.
+
+- Places and addresses are looked up by [Nominatim](https://nominatim.org) on OpenStreetMap's server, under its [usage policy](https://operations.osmfoundation.org/policies/nominatim/). It receives the text you typed and the name and version of the app, only when you choose **Search**. **Search service** below the field sets another Nominatim server.
+- Coordinates, as decimal degrees or as degrees, minutes and seconds, are worked out on your computer and not sent.
+- Results are © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors.
 
 **Map style** changes the map background, which needs a network connection. No built-in style needs a key:
 

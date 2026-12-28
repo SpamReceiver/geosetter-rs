@@ -1,12 +1,14 @@
 // No console window next to the app on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod place;
 mod thumb;
 
 use geosetter_core::{
     exif,
     track::{self, Point},
 };
+use place::{Finder, Place};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -332,11 +334,25 @@ fn track_time_at(
     Ok(track::time_at(&points, at, near, max_gap).map(|(time, metres)| Pass { time, metres }))
 }
 
+/// Looks up coordinates, a place or an address. Only the text is sent, and only for places and addresses.
+#[tauri::command(async)]
+fn find_place(
+    text: String,
+    service: String,
+    language: String,
+    finder: State<Finder>,
+) -> Result<Vec<Place>, String> {
+    finder
+        .find(&text, &service, &language)
+        .map_err(|e| format!("{e:#}"))
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(Opened::default())
         .manage(Track::default())
+        .manage(Finder::default())
         .invoke_handler(tauri::generate_handler![
             open_folder,
             thumbnail,
@@ -345,7 +361,8 @@ fn main() {
             save,
             load_track,
             match_track,
-            track_time_at
+            track_time_at,
+            find_place
         ])
         .run(tauri::generate_context!())
         .expect("cannot start the window");

@@ -69,7 +69,7 @@
 </section>
 
 <style>
-  section { position: absolute; top: 10px; left: 10px; z-index: 3; display: flex; flex-direction: column; gap: 8px; box-sizing: border-box; width: min(340px, 100% - 60px); max-height: calc(100% - 50px); padding: 10px; border-radius: 8px; background: var(--panel); box-shadow: 0 2px 10px #0005; }
+  section { position: absolute; top: 66px; left: 10px; z-index: 3; display: flex; flex-direction: column; gap: 8px; box-sizing: border-box; width: min(340px, 100% - 60px); max-height: calc(100% - 106px); padding: 10px; border-radius: 8px; background: var(--panel); box-shadow: 0 2px 10px #0005; }
   form { display: flex; flex: 1; flex-wrap: wrap; gap: 6px; min-width: 0; }
   input { flex: 1; min-width: 80px; min-height: 36px; box-sizing: border-box; padding: 0 10px; border: 1px solid var(--muted); border-radius: 4px; background: var(--panel); color: inherit; font: inherit; }
   p { margin: 0; color: var(--muted); }
