@@ -12,7 +12,10 @@ use place::{Finder, Place};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock, PoisonError, RwLock};
+use std::sync::{
+    atomic::{AtomicBool, Ordering::Relaxed},
+    Mutex, OnceLock, PoisonError, RwLock,
+};
 use tauri::{
     ipc::{Channel, Response},
     State,
@@ -39,6 +42,14 @@ fn exiftool() -> &'static str {
 /// The photos of the open folder. The window can only touch these.
 #[derive(Default)]
 struct Opened(Mutex<HashSet<PathBuf>>);
+
+/// The photos of the open folder that were not read because the user stopped.
+#[derive(Default)]
+struct Rest(Mutex<Vec<PathBuf>>);
+
+/// Set while the user wants the reading to stop.
+#[derive(Default)]
+struct Stop(AtomicBool);
 
 /// Reading a photo keeps Windows from replacing it, so saving waits until nothing is read.
 /// Readers share the lock; it guards files, not data, so a panic elsewhere does not matter.
@@ -71,6 +82,13 @@ struct Photo {
     view: Option<(f64, f64)>,
     fov: Option<f64>,
     error: Option<String>,
+}
+
+#[derive(Serialize)]
+struct Reading {
+    photos: Vec<Photo>,
+    /// How many photos are left to read.
+    rest: usize,
 }
 
 /// What is `None` stays as it is in the photo.
@@ -191,12 +209,19 @@ fn known(opened: &State<Opened>, path: &Path) -> Result<(), String> {
 }
 
 /// Handles the items in order and reports how many of them are done, starting with none.
-fn each<T, R>(items: Vec<T>, report: impl Fn(Progress), work: impl Fn(T) -> R) -> Vec<R> {
+/// Asks `stop` before each item; the results then cover only the items before it.
+fn each<T, R>(
+    items: Vec<T>,
+    report: impl Fn(Progress),
+    stop: impl Fn() -> bool,
+    work: impl Fn(T) -> R,
+) -> Vec<R> {
     let total = items.len();
     report((0, total));
     items
         .into_iter()
         .enumerate()
+        .take_while(|_| !stop())
         .map(|(i, item)| {
             let result = work(item);
             report((i + 1, total));
@@ -216,22 +241,70 @@ fn folder_ready(folder: PathBuf) -> bool {
     std::fs::read_dir(folder).is_ok()
 }
 
-#[tauri::command(async)]
-fn open_folder(
-    folder: PathBuf,
+/// Reads photos until done or stopped. Also returns the paths that are left.
+fn read_all(
+    mut paths: Vec<PathBuf>,
     progress: Channel<Progress>,
-    opened: State<Opened>,
-) -> Result<Vec<Photo>, String> {
-    let paths = list(&folder).map_err(|e| format!("cannot read the folder: {e}"))?;
-    let photos = each(paths, to_window(progress), |p| reading(|| read(p)));
+    stop: &Stop,
+) -> Result<(Vec<Photo>, Vec<PathBuf>), String> {
+    let stopped = || stop.0.load(Relaxed);
+    let photos = each(paths.clone(), to_window(progress), stopped, |p| {
+        reading(|| read(p))
+    });
     // A missing ExifTool fails for every file; say so once.
     if let Some(e) = photos.first().and_then(|p| p.error.as_ref()) {
         if e.starts_with("cannot start") {
             return Err(format!("{e}. Install ExifTool and try again."));
         }
     }
+    let rest = paths.split_off(photos.len());
+    Ok((photos, rest))
+}
+
+#[tauri::command(async)]
+fn open_folder(
+    folder: PathBuf,
+    progress: Channel<Progress>,
+    opened: State<Opened>,
+    rest: State<Rest>,
+    stop: State<Stop>,
+) -> Result<Reading, String> {
+    stop.0.store(false, Relaxed);
+    let paths = list(&folder).map_err(|e| format!("cannot read the folder: {e}"))?;
+    let (photos, left) = read_all(paths, progress, &stop)?;
+    let count = left.len();
     *opened.0.lock().map_err(|e| e.to_string())? = photos.iter().map(|p| p.path.clone()).collect();
-    Ok(photos)
+    *rest.0.lock().map_err(|e| e.to_string())? = left;
+    Ok(Reading {
+        photos,
+        rest: count,
+    })
+}
+
+/// Reads on where the reading was stopped.
+#[tauri::command(async)]
+fn read_rest(
+    progress: Channel<Progress>,
+    opened: State<Opened>,
+    rest: State<Rest>,
+    stop: State<Stop>,
+) -> Result<Reading, String> {
+    stop.0.store(false, Relaxed);
+    let mut rest = rest.0.lock().map_err(|e| e.to_string())?;
+    let (photos, left) = read_all(rest.clone(), progress, &stop)?;
+    let mut opened = opened.0.lock().map_err(|e| e.to_string())?;
+    opened.extend(photos.iter().map(|p| p.path.clone()));
+    *rest = left;
+    Ok(Reading {
+        photos,
+        rest: rest.len(),
+    })
+}
+
+/// The photo being read is still finished.
+#[tauri::command]
+fn stop_reading(stop: State<Stop>) {
+    stop.0.store(true, Relaxed);
 }
 
 #[tauri::command(async)]
@@ -284,7 +357,8 @@ fn write(change: &Change) -> Result<(), String> {
 
 #[tauri::command(async)]
 fn save(changes: Vec<Change>, progress: Channel<Progress>, opened: State<Opened>) -> Vec<Saved> {
-    each(changes, to_window(progress), |c| Saved {
+    let never = || false;
+    each(changes, to_window(progress), never, |c| Saved {
         error: known(&opened, &c.path)
             .and_then(|()| writing(|| write(&c)))
             .err(),
@@ -379,11 +453,15 @@ fn main() {
                 .build(),
         )
         .manage(Opened::default())
+        .manage(Rest::default())
+        .manage(Stop::default())
         .manage(Track::default())
         .manage(Finder::default())
         .invoke_handler(tauri::generate_handler![
             folder_ready,
             open_folder,
+            read_rest,
+            stop_reading,
             thumbnail,
             preview,
             metadata,
@@ -431,9 +509,28 @@ mod tests {
     #[test]
     fn reports_every_item() {
         let seen = std::cell::RefCell::new(Vec::new());
-        let out = each(vec![1, 2], |p| seen.borrow_mut().push(p), |n| n * 10);
+        let out = each(
+            vec![1, 2],
+            |p| seen.borrow_mut().push(p),
+            || false,
+            |n| n * 10,
+        );
         assert_eq!(out, [10, 20]);
         assert_eq!(seen.into_inner(), [(0, 2), (1, 2), (2, 2)]);
+    }
+
+    #[test]
+    fn stops_between_items() {
+        let done = std::cell::Cell::new(0);
+        let work = |n| {
+            done.set(done.get() + 1);
+            n
+        };
+        assert_eq!(
+            each(vec![1, 2, 3], |_| (), || done.get() == 2, work),
+            [1, 2]
+        );
+        assert_eq!(done.get(), 2);
     }
 
     #[test]

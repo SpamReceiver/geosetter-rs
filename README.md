@@ -10,6 +10,7 @@ An independent project, not affiliated with or endorsed by GeoSetter. See [Ackno
 
 - Open a folder of JPEG, TIFF or RAW photos (DNG, CR2, CR3, NEF, ARW, ORF, RW2, RAF) and see them as upright thumbnails and as dots on the map.
 - Set a marker on the map, or take it from another photo, and assign it to all selected photos. Step back and forth through earlier marker positions.
+- Stop reading a large folder at any time, work with the photos read so far, and read the others later.
 - Select a range of photos in the list with a click and a Shift-click.
 - Save the marker as a named favorite, and use it again in any folder. Favorites stay on your computer.
 - Search the map for a place, an address or coordinates, and set the marker there.
