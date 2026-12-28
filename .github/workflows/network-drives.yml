@@ -72,9 +72,11 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install stable --profile minimal; rustup default stable
       - run: choco install exiftool -y --no-progress
-      - name: Start Samba
+      # In one step, because Samba ends with the step that started it.
+      - name: Test on a Samba share
         shell: pwsh
         run: |
+          cargo test -p geosetter-core --locked --no-run
           curl.exe -sSfLo root.tar.gz https://cloud-images.ubuntu.com/wsl/releases/24.04/current/ubuntu-noble-wsl-amd64-wsl.rootfs.tar.gz
           wsl --import nas C:\nas root.tar.gz --version 1
           if ($LASTEXITCODE) { throw "no Linux" }
@@ -84,9 +86,5 @@ jobs:
           for ($i = 0; -not (Test-NetConnection 127.0.0.1 -Port 4450 -InformationLevel Quiet) -and $i -lt 30; $i++) { Start-Sleep 1 }
           New-SmbMapping -LocalPath N: -RemotePath \\127.0.0.1\nas -UserName nas -Password test -TcpPort 4450
           New-Item -ItemType Directory N:\tmp
-      - name: Test on the Samba share
-        shell: pwsh
-        run: |
-          cargo test -p geosetter-core --locked --no-run
           $env:TMP = $env:TEMP = "N:\tmp"
           cargo test -p geosetter-core --locked -- --nocapture
