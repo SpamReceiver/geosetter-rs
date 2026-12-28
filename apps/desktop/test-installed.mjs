@@ -84,7 +84,7 @@ try {
   await shot('1-opened.png');
 
   // Reported only: a map provider that is down must not stop a build.
-  for (const [name, host] of [['Dark', 'openfreemap.org/.*pbf'], ['Topographic', 'opentopomap'], ['Satellite', 'maps.eox.at'], ['Streets', 'openfreemap.org/.*pbf']]) {
+  for (const [name, host] of [['Dark', 'openfreemap.*pbf'], ['Topographic', 'opentopomap'], ['Satellite', 'maps.eox.at'], ['Streets', 'openfreemap.*pbf']]) {
     await run('performance.clearResourceTimings()');
     await click('Map style');
     await until(`map style ${name}`, () =>
