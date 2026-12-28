@@ -21,13 +21,13 @@ fn sidecar_metadata_wins() {
     let raw = dir.join("a.nef");
     fs::copy(sample(), &raw).unwrap();
     let before = metadata("exiftool", &raw).unwrap();
-    assert_eq!(before["Model"], "Camera");
-    assert_eq!(before["City"], "Köln");
-    assert_eq!(before["Rating"], "4");
+    assert_eq!(before["Model"], ["Camera"]);
+    assert_eq!(before["City"], ["Köln"]);
+    assert_eq!(before["Rating"], ["4"]);
     exiftool(&["-q", "-XMP:Rating=2"], &dir.join("a.xmp"));
     let after = metadata("exiftool", &raw).unwrap();
-    assert_eq!(after["Rating"], "2");
-    assert_eq!(after["Model"], "Camera");
+    assert_eq!(after["Rating"], ["2"]);
+    assert_eq!(after["Model"], ["Camera"]);
     fs::remove_dir_all(dir).unwrap();
 }
 

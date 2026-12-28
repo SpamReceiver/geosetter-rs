@@ -16,8 +16,10 @@ An independent project, not affiliated with or endorsed by GeoSetter. See [Ackno
 - Search the map for a place, an address or coordinates, and set the marker there.
 - Click a photo on the map to select it and scroll the list to it.
 - List only the photos without a location.
-- See the last selected photo in a large preview with its metadata, and choose which fields appear. Metadata other than location and direction are only shown, not edited.
+- See the last selected photo in a large preview with its metadata, and choose which fields appear.
+- Edit capture time, title, description, keywords, artist and copyright by double-clicking them. A pencil marks these fields; the others are only shown.
 - Choose the map style: streets, light, dark, topographic, satellite, or an own style or tile address. The choice is remembered.
+- Find the buttons in groups: marker and photo location, direction, quick zoom, show or hide, and map. Icons and mouse-over texts explain them, and switches that only change the view look different from actions.
 - Resize the photo list, the map, the preview and the metadata; hide or move the last two. The layout is remembered.
 - Continue where you left off: the app starts with the last folder, filter, map buttons and window size. This is stored on your computer only.
 
@@ -43,11 +45,15 @@ An independent project, not affiliated with or endorsed by GeoSetter. See [Ackno
 
 - Choose **Help** or press F1 for searchable help that opens at the topic for the current step. It works without a network connection.
 
+**Privacy**
+
+- No account and no usage statistics; photos never leave your computer. The map and the place search use the internet: see the [privacy statement](PRIVACY.md).
+
 **Platforms**
 
 - Windows: an installer that includes ExifTool. macOS and Linux: build from source.
 
-Not possible yet: correcting capture times, writing place names into photos, exporting tracks or maps.
+Not possible yet: correcting the capture times of many photos at once, writing place names into photos, exporting tracks or maps.
 
 ## Command line
 
@@ -78,7 +84,7 @@ Or place photos by their capture time: choose **Match all to a track** (or selec
 
 To record where the camera pointed, select placed photos, choose **Set direction** and click what you photographed. Each photo gets its own angle to that point.
 
-- The map shows what each photo covers: pink for the photo selected last, blue for the others. The width follows the focal length, or a 50 mm lens if it is unknown.
+- The map shows what each photo covers, and **Selected direction** and **Other directions** show or hide it: pink for the photo selected last, blue for the others. The width follows the focal length, or a 50 mm lens if it is unknown.
 - Drag the round view point to correct the direction. Hold Alt to keep the angle and change only the distance.
 - If a photo with a view point is moved, its direction follows. A direction without a view point, as phones store it, stays as it is.
 - Directions are written relative to true north, with the view point and its distance.
@@ -96,7 +102,14 @@ Choose **Only without location** above the photo list to hide photos that alread
 
 At the next start, the app opens the last folder again, with the same filter, map buttons, layout and window size. If the folder is not available, for example because its drive is not connected, the app starts without photos and says so. Unsaved changes, the selection and the marker are not kept.
 
-**Preview** and **Metadata** show the last selected photo. Hide them, move them beside or below the map, swap them or drag their edges; **Fields** chooses the metadata. The layout is remembered. RAW and TIFF files show the JPEG that the camera embedded, if there is one.
+The switches **Preview** and **Metadata** above the map show the last selected photo. Hide them, move them beside or below the map, swap them or drag their edges; **Fields** chooses the metadata. The layout is remembered. RAW and TIFF files show the JPEG that the camera embedded, if there is one.
+
+Double-click a metadata field with a pencil to edit it for the photo shown, or click the pencil. Enter or a click elsewhere keeps the text, Esc drops it. Like a new position, it is written with **Review and save**.
+
+- A photo can hold the same text several times. XMP is always written, and EXIF where it has such a field. IPTC and the fields of Windows are updated if the photo has them; a copy that cannot hold the new text is removed.
+- The capture time keeps its UTC offset. Copies of it change along. Matching to a track uses the new time at once.
+- For RAW files, the text goes to the XMP sidecar. A text stored in the RAW file itself can be replaced there, but not removed.
+- Keyword hierarchies of other programs are not changed.
 
 To find a spot, type a place, an address or coordinates into the field on the map. Choosing a result moves the map and sets the marker.
 
@@ -116,7 +129,9 @@ To find a spot, type a place, an address or coordinates into the field on the ma
 
 ### Windows installer
 
-It installs for the current user, needs no administrator rights and brings its own ExifTool. There is no release yet: open the newest [Windows installer run](../../actions/workflows/installer.yml) and download the artifact (needs a GitHub login). The installer is not code-signed, so Windows warns before it starts.
+It installs for the current user, needs no administrator rights and brings its own ExifTool. Remove it under **Settings > Apps** in Windows.
+
+Download it from the [releases](../../releases). For a test build, or if there is no release yet, open the newest [Windows installer run](../../actions/workflows/installer.yml) and download the artifact (needs a GitHub login). The installer is not code-signed yet, so Windows warns before it starts. See the [code signing policy](#code-signing-policy).
 
 To build it on Windows:
 
@@ -165,13 +180,28 @@ Every push to `main` and every pull request is checked for formatting, linted an
 
 To check a download: `gh attestation verify <file> --repo <owner>/<repo>`
 
-The files are not code-signed yet, so Windows and macOS will show a warning.
+The files are not code-signed yet, so Windows and macOS show a warning. The Windows installer can be signed through SignPath once that is set up: [.signpath/README.md](.signpath/README.md).
+
+## Code signing policy
+
+**No file is signed yet.** The project plans to use the free code signing for open-source projects. Once SignPath Foundation has accepted it, this applies to the Windows installer, the desktop app in it and its uninstaller:
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+- Signed files are built from this repository by GitHub Actions, from a version tag on `main`. Every signing request is approved by hand.
+- Committers, reviewers and approvers: [SpamReceiver](https://github.com/SpamReceiver). Changes proposed by anyone else are reviewed before they are merged.
+- ExifTool in the installer comes unchanged from its author and is not signed by this project. The command line tool and the files for macOS and Linux are not signed.
+- Report a signed file that looks wrong as described in [SECURITY.md](SECURITY.md).
+
+Privacy: the app loads maps and looks up places on the internet, and sends no photos. The [privacy statement](PRIVACY.md) lists every connection.
 
 ## Acknowledgements
 
 This project is inspired by [GeoSetter](https://geosetter.de), the Windows freeware for geotagging photos created by Friedemann Schmidt. Its features and workflows are the model for this one. Thank you, Friedemann, for creating GeoSetter and making it freely available.
 
 geosetter-rs is written from scratch and contains no GeoSetter code. GeoSetter is © Friedemann Schmidt.
+
+The icons in the desktop app are from [Lucide](https://lucide.dev), under the [ISC and MIT licences](https://github.com/lucide-icons/lucide/blob/main/LICENSE).
 
 ## Licence
 

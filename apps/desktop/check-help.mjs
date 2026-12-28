@@ -19,7 +19,8 @@ function visit(node, file) {
   if (node.type === 'Text') inApp.add(clean(node.data));
   if (node.type === 'Literal' && typeof node.value === 'string') inApp.add(clean(node.value));
   if (node.type === 'RegularElement' && ['button', 'label'].includes(node.name)) {
-    const text = node.fragment.nodes.filter((n) => n.type === 'Text').map((n) => clean(n.data));
+    const parts = node.fragment.nodes.flatMap((n) => (n.name === 'span' ? n.fragment.nodes : n));
+    const text = parts.filter((n) => n.type === 'Text').map((n) => clean(n.data));
     const title = node.attributes.find((a) => a.name === 'title')?.value;
     const name = text.find(Boolean) ?? (title?.[0]?.type === 'Text' ? title[0].data : undefined);
     if (name) controls.set(name, file);
@@ -33,6 +34,9 @@ for (const file of readdirSync(src)) {
     visit([fragment, instance], file);
   }
 }
+
+// The names of the metadata fields.
+for (const [, label] of read('fields.ts').matchAll(/label: '(.*?)'/g)) inApp.add(label);
 
 const help = read('help.html');
 const inHelp = new Set([...help.matchAll(/<b>(.*?)<\/b>/gs)].flatMap((m) => m[1].split('…')).map(clean).filter(Boolean));

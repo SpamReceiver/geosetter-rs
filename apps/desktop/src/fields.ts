@@ -1,13 +1,25 @@
+/** Values by tag; most tags have one. */
+export type Tags = Record<string, string[]>;
+type Field = {
+  id: string;
+  label: string;
+  tags?: string[];
+  prefix?: string;
+  suffix?: string;
+  /** The field can be edited. This is its name for saving. */
+  edit?: 'taken' | 'title' | 'description' | 'keywords' | 'artist' | 'copyright';
+};
+
 /** What the metadata area can show, in this order. `@` marks what the app knows itself. */
-export const FIELDS: { id: string; label: string; tags?: string[]; prefix?: string; suffix?: string }[] = [
+export const FIELDS: Field[] = [
   { id: '@name', label: 'File' },
-  { id: '@taken', label: 'Taken' },
+  { id: '@taken', label: 'Taken', edit: 'taken' },
   { id: '@position', label: 'Position' },
   { id: '@altitude', label: 'Altitude' },
   { id: '@direction', label: 'Direction' },
-  { id: 'Title', label: 'Title', tags: ['Title', 'ObjectName'] },
-  { id: 'Description', label: 'Description', tags: ['Description', 'Caption-Abstract', 'ImageDescription'] },
-  { id: 'Keywords', label: 'Keywords', tags: ['Subject', 'Keywords'] },
+  { id: 'Title', label: 'Title', tags: ['Title', 'ObjectName', 'XPTitle'], edit: 'title' },
+  { id: 'Description', label: 'Description', tags: ['Description', 'Caption-Abstract', 'ImageDescription'], edit: 'description' },
+  { id: 'Keywords', label: 'Keywords', tags: ['Subject', 'Keywords', 'XPKeywords'], edit: 'keywords' },
   { id: 'Rating', label: 'Rating' },
   { id: 'Place', label: 'Place', tags: ['Location', 'Sub-location'] },
   { id: 'City', label: 'City' },
@@ -20,8 +32,8 @@ export const FIELDS: { id: string; label: string; tags?: string[]; prefix?: stri
   { id: 'FocalLength', label: 'Focal length' },
   { id: 'ImageSize', label: 'Image size' },
   { id: 'FileSize', label: 'File size' },
-  { id: 'Artist', label: 'Artist', tags: ['Creator', 'Artist', 'By-line'] },
-  { id: 'Copyright', label: 'Copyright', tags: ['Rights', 'Copyright', 'CopyrightNotice'] },
+  { id: 'Artist', label: 'Artist', tags: ['Creator', 'Artist', 'By-line', 'XPAuthor'], edit: 'artist' },
+  { id: 'Copyright', label: 'Copyright', tags: ['Rights', 'Copyright', 'CopyrightNotice'], edit: 'copyright' },
 ];
 
 // Shown as Position, Altitude and Direction, which include unsaved changes.
@@ -32,13 +44,40 @@ const LISTED = new Set(FIELDS.flatMap((f) => f.tags ?? [f.id]));
 const spaced = (tag: string) => tag.replace(/([a-z\d])([A-Z])/g, '$1 $2').replace(/([A-Z])([A-Z][a-z])/g, '$1 $2');
 
 /** The fields above, then every other tag of the photo and every other chosen one by name. */
-export function available(tags: Record<string, string>, chosen: string[]) {
+export function available(tags: Tags, chosen: string[]) {
   const known = new Set(FIELDS.map((f) => f.id));
   const others = new Set([...Object.keys(tags), ...chosen].filter((t) => !known.has(t) && !LISTED.has(t) && !HIDDEN.test(t)));
-  return [...FIELDS, ...[...others].sort().map((id) => ({ id, label: spaced(id) }) as (typeof FIELDS)[number])];
+  return [...FIELDS, ...[...others].sort().map((id) => ({ id, label: spaced(id) }) as Field)];
 }
 
-export function value(field: (typeof FIELDS)[number], tags: Record<string, string>) {
+export function value(field: Field, tags: Tags) {
   const tag = (field.tags ?? [field.id]).find((t) => tags[t]);
-  return tag ? (field.prefix ?? '') + tags[tag] + (field.suffix ?? '') : null;
+  if (!tag) return null;
+  return field.edit ? joined(field.edit, tags[tag]) : (field.prefix ?? '') + tags[tag].join(', ') + (field.suffix ?? '');
+}
+
+/** Several values as one text that `parse` takes apart again. Names and some keywords contain commas. */
+function joined(edit: Field['edit'], values: string[]) {
+  if (edit !== 'keywords') return values.join('; ');
+  if (!values.some((v) => v.includes(','))) return values.join(', ');
+  return values.length > 1 ? values.join('; ') : `${values[0]};`;
+}
+
+const split = (text: string, separator: string) => [...new Set(text.split(separator).map((t) => t.trim()).filter(Boolean))];
+
+/** The values in a text that the user typed, and how to show them. Null if it is no valid time. */
+export function parse(edit: Field['edit'], text: string): { values: string[]; shown: string } | null {
+  let values = [text.trim()].filter(Boolean);
+  if (edit === 'taken') {
+    const parts = /^(\d{4})[-:.](\d\d)[-:.](\d\d)[ T]+(\d\d):(\d\d)(?::(\d\d))?$/.exec(text.trim());
+    if (!parts) return null;
+    const [year, month, day, hour, minute, second = '00'] = parts.slice(1);
+    const date = new Date(`${year}-${month}-${day}T${hour}:${minute}:${second}Z`);
+    // Some engines turn 30 February into 2 March.
+    if (isNaN(+date) || date.getUTCDate() !== +day || date.getUTCHours() !== +hour) return null;
+    values = [`${year}:${month}:${day} ${hour}:${minute}:${second}`];
+  }
+  if (edit === 'artist') values = split(text, ';');
+  if (edit === 'keywords') values = split(text, text.includes(';') ? ';' : ',');
+  return { values, shown: values.length ? joined(edit, values) : '' };
 }
