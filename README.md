@@ -19,6 +19,7 @@ An independent project, not affiliated with or endorsed by GeoSetter. See [Ackno
 - See the last selected photo in a large preview with its metadata, and choose which fields appear.
 - Edit capture time, title, description, keywords, artist and copyright by double-clicking them. A pencil marks these fields; the others are only shown.
 - Choose the map style: streets, light, dark, topographic, satellite, or an own style or tile address. The choice is remembered.
+- Find the buttons in groups: marker and photo location, direction, quick zoom, show or hide, and map. Icons and mouse-over texts explain them, and switches that only change the view look different from actions.
 - Resize the photo list, the map, the preview and the metadata; hide or move the last two. The layout is remembered.
 - Continue where you left off: the app starts with the last folder, filter, map buttons and window size. This is stored on your computer only.
 
@@ -79,7 +80,7 @@ Or place photos by their capture time: choose **Match all to a track** (or selec
 
 To record where the camera pointed, select placed photos, choose **Set direction** and click what you photographed. Each photo gets its own angle to that point.
 
-- The map shows what each photo covers: pink for the photo selected last, blue for the others. The width follows the focal length, or a 50 mm lens if it is unknown.
+- The map shows what each photo covers, and **Selected direction** and **Other directions** show or hide it: pink for the photo selected last, blue for the others. The width follows the focal length, or a 50 mm lens if it is unknown.
 - Drag the round view point to correct the direction. Hold Alt to keep the angle and change only the distance.
 - If a photo with a view point is moved, its direction follows. A direction without a view point, as phones store it, stays as it is.
 - Directions are written relative to true north, with the view point and its distance.
@@ -97,7 +98,7 @@ Choose **Only without location** above the photo list to hide photos that alread
 
 At the next start, the app opens the last folder again, with the same filter, map buttons, layout and window size. If the folder is not available, for example because its drive is not connected, the app starts without photos and says so. Unsaved changes, the selection and the marker are not kept.
 
-**Preview** and **Metadata** show the last selected photo. Hide them, move them beside or below the map, swap them or drag their edges; **Fields** chooses the metadata. The layout is remembered. RAW and TIFF files show the JPEG that the camera embedded, if there is one.
+The switches **Preview** and **Metadata** above the map show the last selected photo. Hide them, move them beside or below the map, swap them or drag their edges; **Fields** chooses the metadata. The layout is remembered. RAW and TIFF files show the JPEG that the camera embedded, if there is one.
 
 Double-click a metadata field with a pencil to edit it for the photo shown, or click the pencil. Enter or a click elsewhere keeps the text, Esc drops it. Like a new position, it is written with **Review and save**.
 
@@ -180,6 +181,8 @@ The files are not code-signed yet, so Windows and macOS will show a warning.
 This project is inspired by [GeoSetter](https://geosetter.de), the Windows freeware for geotagging photos created by Friedemann Schmidt. Its features and workflows are the model for this one. Thank you, Friedemann, for creating GeoSetter and making it freely available.
 
 geosetter-rs is written from scratch and contains no GeoSetter code. GeoSetter is © Friedemann Schmidt.
+
+The icons in the desktop app are from [Lucide](https://lucide.dev), under the [ISC and MIT licences](https://github.com/lucide-icons/lucide/blob/main/LICENSE).
 
 ## Licence
 
