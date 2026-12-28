@@ -34,6 +34,8 @@ To record where the camera pointed, select placed photos, choose **Set direction
 - If a photo with a view point is moved, its direction follows. A direction without a view point, as phones store it, stays as it is.
 - Directions are written relative to true north, with the view point and its distance.
 
+Choose **Only without location** above the photo list to hide photos that already have a position. Selected photos stay listed.
+
 Map tiles come from [OpenFreeMap](https://openfreemap.org) and need a network connection.
 
 ### Windows installer
