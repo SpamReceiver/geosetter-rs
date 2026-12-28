@@ -1,6 +1,8 @@
 // No console window next to the app on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod preview;
+
 use geosetter_core::{exif, track::Point};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -113,20 +115,10 @@ fn open_folder(folder: PathBuf, opened: State<Opened>) -> Result<Vec<Photo>, Str
     Ok(photos)
 }
 
-#[derive(Serialize)]
-struct Thumbnail {
-    jpeg: String,
-    ratio: Option<f64>,
-}
-
 #[tauri::command(async)]
-fn thumbnail(path: PathBuf, opened: State<Opened>) -> Result<Option<Thumbnail>, String> {
+fn thumbnail(path: PathBuf, opened: State<Opened>) -> Result<Option<String>, String> {
     known(&opened, &path)?;
-    let found = exif::thumbnail(EXIFTOOL, &path).map_err(|e| format!("{e:#}"))?;
-    Ok(found.map(|t| Thumbnail {
-        jpeg: t.jpeg,
-        ratio: t.ratio,
-    }))
+    preview::jpeg(EXIFTOOL, &path).map_err(|e| format!("{e:#}"))
 }
 
 fn write(change: &Change) -> Result<(), String> {

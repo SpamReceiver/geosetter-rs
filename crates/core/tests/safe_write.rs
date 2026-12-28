@@ -171,7 +171,7 @@ fn reads_back_the_written_position() {
 
 #[test]
 fn thumbnail_comes_with_the_shape_of_the_photo() {
-    let found = thumbnail("exiftool", &photo("thumbnail")).unwrap().unwrap();
-    assert!(found.jpeg.starts_with("/9j/"));
-    assert_eq!(found.ratio, Some(160.0 / 120.0));
+    let found = thumbnail("exiftool", &photo("thumbnail")).unwrap();
+    assert!(found.jpeg.unwrap().starts_with("/9j/"));
+    assert_eq!(found.size, Some((160.0, 120.0)));
 }

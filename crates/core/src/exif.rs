@@ -275,30 +275,43 @@ pub fn read_info(tool: &str, photo: &Path) -> Result<Info> {
     Ok(out)
 }
 
-/// The preview JPEG that the camera embedded.
+/// What is needed to show a small version of a photo.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Thumbnail {
-    /// Base64.
-    pub jpeg: String,
-    /// Width divided by height of the photo itself. Many cameras pad the preview with
-    /// black bars to 4:3, so its own shape can differ.
-    pub ratio: Option<f64>,
+    /// The small JPEG that many cameras embed, as base64.
+    pub jpeg: Option<String>,
+    /// Width and height of the photo itself, before any rotation.
+    pub size: Option<(f64, f64)>,
+    /// EXIF orientation, 1 to 8.
+    pub orientation: Option<u8>,
 }
 
-/// Reads the embedded preview, if there is one.
-pub fn thumbnail(tool: &str, photo: &Path) -> Result<Option<Thumbnail>> {
-    let tags = ["-b", "-ThumbnailImage", "-Composite:ImageSize"];
+pub fn thumbnail(tool: &str, photo: &Path) -> Result<Thumbnail> {
+    let tags = [
+        "-b",
+        "-ThumbnailImage",
+        "-Composite:ImageSize",
+        "-IFD0:Orientation",
+    ];
     let v = read_json(tool, photo, &tags)?;
-    let ratio = v["ImageSize"].as_str().and_then(|s| {
+    let size = v["ImageSize"].as_str().and_then(|s| {
         let (w, h) = s.split_once([' ', 'x'])?;
         let (w, h): (f64, f64) = (w.parse().ok()?, h.parse().ok()?);
-        (w > 0.0 && h > 0.0).then_some(w / h)
+        (w > 0.0 && h > 0.0).then_some((w, h))
     });
-    Ok(v["ThumbnailImage"]
-        .as_str()
-        .and_then(|s| s.strip_prefix("base64:"))
-        .map(|s| Thumbnail {
-            jpeg: s.to_owned(),
-            ratio,
-        }))
+    Ok(Thumbnail {
+        jpeg: binary(&v["ThumbnailImage"]),
+        size,
+        orientation: v["Orientation"].as_u64().and_then(|o| o.try_into().ok()),
+    })
+}
+
+/// Another image embedded in a photo, such as `PreviewImage`, as base64.
+pub fn embedded(tool: &str, photo: &Path, tag: &str) -> Result<Option<String>> {
+    let v = read_json(tool, photo, &["-b", &format!("-{tag}")])?;
+    Ok(binary(&v[tag]))
+}
+
+fn binary(v: &Value) -> Option<String> {
+    v.as_str()?.strip_prefix("base64:").map(str::to_owned)
 }
