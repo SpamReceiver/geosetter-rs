@@ -1,6 +1,7 @@
-// Drives the installed Windows app through its own window: open a folder, place a photo, save.
+// Drives the installed Windows app through its own window: open a folder, place a photo, save, start again.
 // node test-installed.mjs <geosetter-desktop.exe> <folder with photo.jpg> <screenshot folder>
 import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -9,9 +10,11 @@ const [exe, photos, shots] = process.argv.slice(2);
 const port = 9222;
 mkdirSync(shots, { recursive: true });
 
-const app = spawn(exe, {
-  env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` },
-});
+const start = () =>
+  spawn(exe, {
+    env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` },
+  });
+let app = start();
 
 async function until(what, check, seconds = 60) {
   let last;
@@ -27,19 +30,25 @@ async function until(what, check, seconds = 60) {
   throw new Error(`timed out: ${what} (${last})`);
 }
 
-try {
+let socket;
+let id = 0;
+const waiting = new Map();
+
+async function connect() {
   const page = await until('window', async () =>
     (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === 'page'),
   );
-  const socket = new WebSocket(page.webSocketDebuggerUrl);
+  socket = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise((ok, fail) => ((socket.onopen = ok), (socket.onerror = fail)));
-  const waiting = new Map();
-  let id = 0;
+  waiting.clear();
   socket.onmessage = ({ data }) => {
     const m = JSON.parse(data);
     if (m.method) console.log('page:', JSON.stringify(m.params).slice(0, 400));
     waiting.get(m.id)?.(m);
   };
+}
+
+try {
   const send = async (method, params = {}) => {
     const m = await new Promise((ok) => {
       waiting.set(++id, ok);
@@ -61,6 +70,7 @@ try {
     );
   const footer = () => run(`document.querySelector('footer p')?.innerText`);
 
+  await connect();
   await send('Log.enable');
   await until('interface', () => run(`!!document.querySelector('.canvas')`));
   // The folder dialog belongs to Windows, so answer it here. Everything else is the real app.
@@ -116,6 +126,23 @@ try {
   const read = (file) => execFileSync(tool, ['-s', '-n', '-EXIF:GPSLatitude', '-EXIF:GPSLongitude', join(photos, file)], { encoding: 'utf8' }).trim();
   console.log(`saved position:\n${read('photo.jpg')}`);
   if (!read('photo.jpg') || read('photo.jpg') === read('photo.jpg_original')) throw new Error('the photo has no new position');
+
+  // Closed as a person would, so that the app can store the window. Then it must come back with the same folder.
+  await click('Only without location');
+  await sleep(1000);
+  socket.close();
+  const ended = once(app, 'exit');
+  execFileSync('taskkill', ['/PID', String(app.pid)]);
+  await Promise.race([ended, sleep(20000).then(() => Promise.reject(new Error('the app did not close')))]);
+  await sleep(3000); // the browser part of the app ends a little later
+  app = start();
+  await connect();
+  await until('last folder', async () => {
+    if (await run(`document.querySelectorAll('.photo').length === 1`)) return true;
+    throw new Error(await footer());
+  });
+  if (!(await run(`document.querySelector('.filter').ariaPressed === 'true'`))) throw new Error('the filter was not remembered');
+  await shot('4-restarted.png');
   socket.close();
 } finally {
   app.kill();

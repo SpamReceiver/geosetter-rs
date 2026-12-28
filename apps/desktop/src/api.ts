@@ -20,6 +20,8 @@ export type Photo = {
   fov: number | null;
   error: string | null;
 };
+/** `rest` is the number of photos left to read after a stop. */
+export type Reading = { photos: Photo[]; rest: number };
 export type Aim = { degrees: number; view: LatLon; metres: number };
 /** What is null stays as it is in the photo. */
 export type Change = { path: string; position: LatLon | null; ele: number | null; direction: Aim | null };
@@ -47,8 +49,13 @@ export async function pickTracks(): Promise<string[] | null> {
 }
 /** Not `window.confirm`: Tauri replaces it with one that returns a promise, which always counts as yes. */
 export const ask = (question: string, okLabel: string) => confirm(question, { title: 'geosetter-rs', kind: 'warning', okLabel });
+export const folderReady = (folder: string) => invoke<boolean>('folder_ready', { folder });
 export const openFolder = (folder: string, onProgress: OnProgress) =>
-  invoke<Photo[]>('open_folder', { folder, progress: new Channel(onProgress) });
+  invoke<Reading>('open_folder', { folder, progress: new Channel(onProgress) });
+/** Reads on where the reading was stopped. */
+export const readRest = (onProgress: OnProgress) => invoke<Reading>('read_rest', { progress: new Channel(onProgress) });
+/** `openFolder` or `readRest` then ends after the photo that it is reading. */
+export const stopReading = () => invoke<void>('stop_reading');
 export const thumbnail = (path: string) => invoke<string | null>('thumbnail', { path });
 /** The bytes of a JPEG; empty if the photo has no preview. */
 export const preview = (path: string) => invoke<ArrayBuffer>('preview', { path });

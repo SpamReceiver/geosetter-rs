@@ -4,13 +4,14 @@
 <section id="start" title="First steps">
   <p>geosetter-rs records where your photos were taken.</p>
   <ol>
-    <li>Choose <b>Open folder</b>. The photos appear in the list. Subfolders are not included.</li>
+    <li>Choose <b>Open folder</b>. The photos appear in the list. Subfolders are not included. If that takes too long, choose <b>Stop</b>.</li>
     <li>Click the map where a photo was taken. A red marker appears.</li>
     <li>Select one or more photos in the list.</li>
     <li>Choose <b>Assign to … photos</b>. The photos move to the marker, but nothing is written yet.</li>
     <li>Choose <b>Review and save</b>, check the list and choose <b>Save</b>.</li>
   </ol>
   <p>If you recorded a GPS track, the app can place the photos by their capture time. See <a href="#track">Match photos to a track</a>.</p>
+  <p>When you start the app again, it opens the last folder. See <a href="#restart">After a restart</a>.</p>
   <p>Press <kbd>F1</kbd> anywhere to open the help for what you are doing.</p>
 </section>
 
@@ -22,6 +23,8 @@
     <li>Clicking a photo on the map selects it and scrolls the list to it. Hold <kbd>Ctrl</kbd>, <kbd>Cmd</kbd> or <kbd>Shift</kbd> to add or remove single photos.</li>
     <li>Drag the bar between the list and the map to resize them. Double-click it to reset.</li>
   </ul>
+  <h3>Large folders</h3>
+  <p>While the photos are read, the app is locked and the bar at the bottom shows how far it is. Choose <b>Stop</b> or press <kbd>Esc</kbd> to work with the photos read so far. The top of the list then shows how many of the photos are there, and <b>Read the other …</b> continues. Changes that you have not saved stay.</p>
   <h3>Labels under a photo</h3>
   <dl>
     <dt><b>Not placed</b></dt><dd>The photo has no position.</dd>
@@ -144,6 +147,19 @@
   </ul>
 </section>
 
+<section id="restart" title="After a restart">
+  <p>The app starts the way you left it. It remembers:</p>
+  <ul>
+    <li>the last folder, and reads its photos again, including new ones; if that takes too long, choose <b>Stop</b></li>
+    <li>whether <b>Only without location</b> is on</li>
+    <li>whether <b>Photo positions</b>, <b>Direction</b>, <b>All directions</b> and <b>Favorites</b> are on</li>
+    <li>the size and place of the window, the list and the areas next to the map</li>
+  </ul>
+  <p>Selected photos, the red marker and changes that you have not saved are not kept.</p>
+  <p>If the last folder was moved or its drive is not connected, the app starts without photos and says so at the bottom. Choose <b>Open folder</b> to pick a folder. Until you open another one, the app tries the last folder again at each start.</p>
+  <p>All of this is stored on this computer only.</p>
+</section>
+
 <section id="save" title="Save and undo">
   <p>Changes are written only when you choose <b>Review and save</b> and then <b>Save</b>. Before that, <b>Undo last change</b> takes back one step at a time. After saving, there is nothing left to undo.</p>
   <h3>Where the data goes</h3>
@@ -169,6 +185,7 @@
 
 <section id="problems" title="If something does not work">
   <dl>
+    <dt>The last folder is not available</dt><dd>It was moved, renamed or deleted, or its drive is not connected. See <a href="#restart">After a restart</a>.</dd>
     <dt>The folder shows no photos</dt><dd>The app lists JPEG, TIFF, DNG, CR2, CR3, NEF, ARW, ORF, RW2 and RAF files directly in the folder. Subfolders are not included.</dd>
     <dt>The app says that it cannot start ExifTool</dt><dd>The Windows installer brings ExifTool with it. On other systems, install it from exiftool.org and open the folder again.</dd>
     <dt>The map stays empty</dt><dd>Check the internet connection, then try another <a href="#style">map style</a>. For an own map, check the address and the key. Some servers refuse requests from apps.</dd>
