@@ -19,6 +19,7 @@
   let message = $state('');
   let reviewing = $state(false);
   let map: Map;
+  let list: HTMLElement;
   let dialog = $state<HTMLDialogElement>();
 
   let shown = $derived(
@@ -56,6 +57,15 @@
     if (!more) selected = [path];
     else if (selected.includes(path)) selected = selected.filter((p) => p !== path);
     else selected = [...selected, path];
+  }
+
+  function pickOnMap(path: string, more: boolean) {
+    pick(path, more);
+    if (!selected.includes(path)) return;
+    // Wait for the list to show the new selection.
+    requestAnimationFrame(() =>
+      list.querySelector(`[data-path="${CSS.escape(path)}"]`)?.scrollIntoView({ block: 'nearest' }),
+    );
   }
 
   function place(at: LatLon, ele: number | null = null) {
@@ -113,13 +123,14 @@
     <button onclick={choose}>Open folder</button>
   </header>
 
-  <aside aria-label="Photos">
+  <aside aria-label="Photos" bind:this={list}>
     <p><strong>{photos.length} photos</strong> <span>{selected.length} selected</span></p>
     <ul>
       {#each shown as p (p.path)}
         <li>
           <button
             class="photo"
+            data-path={p.path}
             aria-pressed={selected.includes(p.path)}
             onclick={(e) => pick(p.path, e.ctrlKey || e.metaKey || e.shiftKey)}
           >
@@ -151,7 +162,7 @@
       <button disabled={!selected.length} onclick={() => map.fit(selected)}>Zoom to selection</button>
     </div>
     <div class="canvas">
-      <Map bind:this={map} photos={shown} {selected} {marker} {showPhotos} onplace={(at) => place(at)} onpick={pick} />
+      <Map bind:this={map} photos={shown} {selected} {marker} {showPhotos} onplace={(at) => place(at)} onpick={pickOnMap} />
     </div>
     {#if focused}
       <dl>
@@ -218,7 +229,7 @@
   button:focus-visible { outline: 3px solid var(--sel); outline-offset: 2px; }
   .assign, .assign:hover:not(:disabled) { background: var(--pin); color: #fff; }
   .primary, .primary:hover:not(:disabled) { background: var(--accent); color: var(--on); }
-  .photo { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 3px; text-align: left; font-weight: 400; font-size: 13px; }
+  .photo { scroll-margin: 10px; display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 3px; text-align: left; font-weight: 400; font-size: 13px; }
   .photo[aria-pressed='true'] { outline: 3px solid var(--sel); background: transparent; }
   .name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .tag { color: var(--muted); }
