@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ask, loadTrack, openFolder, pickFolder, pickTracks, save, type LatLon, type Photo, type Place, type Progress, type TrackPoint } from './api';
+  import { ask, loadTrack, openFolder, pickFolder, pickTracks, readRest, save, stopReading, type LatLon, type Photo, type Place, type Progress, type TrackPoint } from './api';
   import { aim, formatDirection } from './geo';
   import Areas from './Areas.svelte';
   import { layout } from './layout.svelte';
@@ -15,7 +15,11 @@
   // `at` is a new position, `view` a new view point.
   type Pending = Record<string, { at?: LatLon; ele?: number | null; view?: LatLon }>;
 
+  const READING = 'Reading photos…';
+
   let photos = $state.raw<Photo[]>([]);
+  // How many photos of the folder were left out because the reading was stopped.
+  let rest = $state(0);
   let folder = $state('');
   let selected = $state.raw<string[]>([]);
   // The photo clicked last without Shift, where a range starts.
@@ -96,24 +100,51 @@
     if (changes.length && !(await ask('Discard the unsaved changes?', 'Discard'))) return;
     const picked = await pickFolder();
     if (!picked) return;
-    busy = 'Reading photos…';
-    message = '';
-    try {
-      photos = await openFolder(picked, report);
-      folder = picked;
+    await openPhotos(picked);
+  }
+
+  function openPhotos(path: string) {
+    return read(async () => {
+      const found = await openFolder(path, report);
+      photos = found.photos;
+      rest = found.rest;
+      folder = path;
       selected = [];
       pending = {};
       past = [];
       aiming = false;
-      if (!photos.length) message = 'No photos in this folder.';
+      if (!photos.length && !rest) message = 'No photos in this folder.';
       // Wait for the list to reach the map before fitting it.
       requestAnimationFrame(() => map.fit());
+    });
+  }
+
+  function openRest() {
+    const before = photos.length;
+    return read(async () => {
+      const found = await readRest(([done, total]) => report([before + done, before + total]));
+      photos = [...photos, ...found.photos];
+      rest = found.rest;
+    });
+  }
+
+  async function read(work: () => Promise<void>) {
+    busy = READING;
+    message = '';
+    try {
+      await work();
+      if (rest) message = `Stopped after ${photos.length} of ${photos.length + rest} photos.`;
     } catch (e) {
       message = String(e);
     } finally {
       busy = '';
       progress = null;
     }
+  }
+
+  function stop() {
+    busy = 'Stopping…';
+    stopReading();
   }
 
   function toggleUnplaced() {
@@ -228,7 +259,10 @@
   }
 
   function key(e: KeyboardEvent) {
-    if (e.key === 'Escape') aiming = false;
+    if (e.key === 'Escape') {
+      aiming = false;
+      if (busy === READING) stop();
+    }
     if (e.key !== 'F1') return;
     e.preventDefault();
     if (!help) openHelp();
@@ -276,7 +310,9 @@
 
 <svelte:window onkeydown={key} />
 
-<div class="app" inert={!!busy} style:--side="{side}px">
+<div class={['app', { busy }]} style:--side="{side}px">
+  <!-- The footer stays out of the lock, so that the reading can be stopped. -->
+  <div class="work" inert={!!busy}>
   <header>
     <h1 title={folder}>{folder ? folder.split(/[\\/]/).filter(Boolean).at(-1) : 'geosetter-rs'}</h1>
     <button aria-pressed={layout.shown.preview} onclick={() => (layout.shown.preview = !layout.shown.preview)}>Preview</button>
@@ -289,7 +325,8 @@
   </header>
 
   <aside aria-label="Photos" bind:this={list}>
-    <p><strong>{photos.length} photos</strong> <span>{selected.length} selected</span></p>
+    <p><strong>{photos.length} {rest ? `of ${photos.length + rest} ` : ''}photos</strong> <span>{selected.length} selected</span></p>
+    {#if rest}<button class="filter" onclick={openRest}>Read the other {rest}</button>{/if}
     <button class="filter" aria-pressed={onlyUnplaced} disabled={!photos.length} onclick={toggleUnplaced}>
       Only without location ({unplaced.size})
     </button>
@@ -352,6 +389,7 @@
       </div>
     </Areas>
   </main>
+  </div>
 
   <footer>
     <p aria-live="polite">{busy || message || (changes.length ? `${changes.length} with unsaved changes` : 'No unsaved changes')}</p>
@@ -359,8 +397,9 @@
       <span class="count">{progress[0]} of {progress[1]}</span>
       <progress aria-label={busy} value={progress[0]} max={progress[1]}></progress>
     {/if}
-    <button disabled={!past.length} onclick={undo}>Undo last change</button>
-    <button class="primary" disabled={!changes.length} onclick={review}>Review and save</button>
+    {#if busy === READING}<button class="stop" title="Esc" onclick={stop}>Stop</button>{/if}
+    <button disabled={!!busy || !past.length} onclick={undo}>Undo last change</button>
+    <button class="primary" disabled={!!busy || !changes.length} onclick={review}>Review and save</button>
   </footer>
 </div>
 
@@ -401,10 +440,10 @@
     :global(:root) { --paper: #0f1d1a; --panel: #182925; --ink: #e4eee9; --muted: #a5bab2; --line: #35504a; --accent: #84d6ba; --on: #0b2a22; --warn: #4b3412; --warnink: #ffd394; --sel: #ff7dbb; }
   }
   :global(body) { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.4 system-ui, sans-serif; }
-  /* The locked app ignores the mouse, so the page behind it shows the cursor. */
-  :global(body:has(.app[inert])) { cursor: wait; }
-  :global(dialog) { cursor: auto; }
   .app { display: grid; grid-template: 'head head head' auto 'side split main' minmax(0, 1fr) 'foot foot foot' auto / var(--side) 10px minmax(0, 1fr); height: 100vh; }
+  /* The locked part ignores the mouse, so the cursor of the app shows through. */
+  .busy, .busy button:disabled { cursor: wait; }
+  .work { display: contents; }
   header, footer { display: flex; align-items: center; gap: 12px; padding: 8px 16px; }
   header { grid-area: head; }
   footer { grid-area: foot; background: var(--warn); color: var(--warnink); }
@@ -415,6 +454,7 @@
   aside { grid-area: side; overflow: auto; background: var(--panel); padding: 0 6px 0 12px; }
   aside p { display: flex; justify-content: space-between; }
   aside p span { color: var(--muted); }
+  .stop { border: 1px solid currentColor; }
   .filter { width: 100%; margin-bottom: 12px; border: 1px solid var(--muted); }
   .filter[aria-pressed='true'], .filter[aria-pressed='true']:hover { background: var(--accent); color: var(--on); }
   ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 10px; }
