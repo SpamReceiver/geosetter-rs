@@ -27,6 +27,13 @@ Or place photos by their capture time: choose **Match all to a track** (or selec
 - CSV files need a header with time, latitude and longitude columns; common English and German names are recognised.
 - Only position and altitude are written. The capture time in the photo is not corrected.
 
+To record where the camera pointed, select placed photos, choose **Set direction** and click what you photographed. Each photo gets its own angle to that point.
+
+- The map shows what each photo covers: pink for the photo selected last, blue for the others. The width follows the focal length, or a 50 mm lens if it is unknown.
+- Drag the round view point to correct the direction. Hold Alt to keep the angle and change only the distance.
+- If a photo with a view point is moved, its direction follows. A direction without a view point, as phones store it, stays as it is.
+- Directions are written relative to true north, with the view point and its distance.
+
 Map tiles come from [OpenFreeMap](https://openfreemap.org) and need a network connection.
 
 Needs Node 22 or newer, ExifTool on the `PATH` and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/). No installers yet.

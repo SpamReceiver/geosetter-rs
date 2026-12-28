@@ -32,15 +32,27 @@ struct Photo {
     offset: Option<String>,
     position: Option<(f64, f64)>,
     ele: Option<f64>,
+    direction: Option<f64>,
+    magnetic: bool,
+    view: Option<(f64, f64)>,
+    fov: Option<f64>,
     error: Option<String>,
 }
 
+/// What is `None` stays as it is in the photo.
 #[derive(Deserialize)]
 struct Change {
     path: PathBuf,
-    lat: f64,
-    lon: f64,
+    position: Option<(f64, f64)>,
     ele: Option<f64>,
+    direction: Option<Aim>,
+}
+
+#[derive(Deserialize)]
+struct Aim {
+    degrees: f64,
+    view: (f64, f64),
+    metres: f64,
 }
 
 /// A photo to look up on the track.
@@ -111,6 +123,10 @@ fn read(path: PathBuf) -> Photo {
             offset: i.offset,
             position: i.position,
             ele: i.ele,
+            direction: i.direction,
+            magnetic: i.magnetic,
+            view: i.view,
+            fov: i.fov,
             error: None,
         },
         Err(e) => Photo {
@@ -120,6 +136,10 @@ fn read(path: PathBuf) -> Photo {
             offset: None,
             position: None,
             ele: None,
+            direction: None,
+            magnetic: false,
+            view: None,
+            fov: None,
             error: Some(format!("{e:#}")),
         },
     }
@@ -154,16 +174,30 @@ fn thumbnail(path: PathBuf, opened: State<Opened>) -> Result<Option<String>, Str
 }
 
 fn write(change: &Change) -> Result<(), String> {
-    if !(-90.0..=90.0).contains(&change.lat) || !(-180.0..=180.0).contains(&change.lon) {
+    let valid = |(lat, lon)| (-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lon);
+    let places = [change.position, change.direction.as_ref().map(|d| d.view)];
+    if !places.into_iter().flatten().all(valid) {
         return Err("coordinate out of range".into());
     }
-    let point = Point {
+    let point = change.position.map(|(lat, lon)| Point {
         time: 0, // not written
-        lat: change.lat,
-        lon: change.lon,
+        lat,
+        lon,
         ele: change.ele,
-    };
-    exif::write_position(EXIFTOOL, &change.path, &point, None).map_err(|e| format!("{e:#}"))?;
+    });
+    let direction = change.direction.as_ref().map(|d| exif::Direction {
+        degrees: d.degrees,
+        view: d.view,
+        metres: d.metres,
+    });
+    exif::write(
+        EXIFTOOL,
+        &change.path,
+        point.as_ref(),
+        direction.as_ref(),
+        None,
+    )
+    .map_err(|e| format!("{e:#}"))?;
     Ok(())
 }
 

@@ -1,10 +1,12 @@
 <script lang="ts">
   import { loadTrack, openFolder, pickFolder, pickTracks, save, type LatLon, type Photo, type TrackPoint } from './api';
+  import { aim, formatDirection } from './geo';
   import Map from './Map.svelte';
   import Match from './Match.svelte';
   import Thumb from './Thumb.svelte';
 
-  type Pending = Record<string, { at: LatLon; ele: number | null }>;
+  // `at` is a new position, `view` a new view point.
+  type Pending = Record<string, { at?: LatLon; ele?: number | null; view?: LatLon }>;
 
   let photos = $state.raw<Photo[]>([]);
   let folder = $state('');
@@ -16,6 +18,9 @@
   let step = $state(-1);
   let showMarker = $state(true);
   let showPhotos = $state(true);
+  let showDirection = $state(true);
+  let showDirections = $state(true);
+  let aiming = $state(false);
   let busy = $state('');
   let message = $state('');
   let reviewing = $state(false);
@@ -24,13 +29,40 @@
   let dialog = $state<HTMLDialogElement>();
 
   let shown = $derived(
-    photos.map((p) => ({ ...p, at: pending[p.path]?.at ?? p.position, changed: p.path in pending })),
+    photos.map((p) => {
+      const change = pending[p.path];
+      const at = change?.at ?? p.position;
+      const view = change?.view ?? p.view;
+      // The view point stays where it is when the photo moves, so the direction follows.
+      const turned = change && at && view ? aim(at, view) : null;
+      const direction = turned?.degrees ?? p.direction;
+      return { ...p, at, view, direction, magnetic: p.magnetic && !turned, turned, changed: !!change };
+    }),
   );
   let focused = $derived(shown.find((p) => p.path === selected.at(-1)));
   let marker = $derived(showMarker && step >= 0 ? trail[step].at : null);
   // The selected photos, or all of them if none is selected.
   let toMatch = $derived(shown.filter((p) => !p.error && (!selected.length || selected.includes(p.path))));
   let changes = $derived(shown.filter((p) => p.changed));
+  let placed = $derived(shown.filter((p) => p.at && selected.includes(p.path)));
+  let hint = $derived.by(() => {
+    if (!aiming) return '';
+    const skipped = selected.length - placed.length;
+    const rest = skipped ? ` ${skipped} without a position ${skipped === 1 ? 'is' : 'are'} skipped.` : '';
+    return `Click what you photographed. The direction is set for ${placed.length} ${placed.length === 1 ? 'photo' : 'photos'}.${rest}`;
+  });
+  let rows = $derived(
+    changes.flatMap((p) => {
+      const out: { photo: string; field: string; now: string; then: string }[] = [];
+      const old = photos.find((o) => o.path === p.path)!;
+      if (pending[p.path].at) out.push({ photo: p.name, field: 'Position', now: format(p.position), then: format(p.at) });
+      if (p.turned) {
+        const now = formatDirection(old.direction, old.magnetic);
+        out.push({ photo: p.name, field: 'Direction', now, then: formatDirection(p.direction, false) });
+      }
+      return out;
+    }),
+  );
 
   const format = (at: LatLon | null) => (at ? `${at[0].toFixed(5)}, ${at[1].toFixed(5)}` : 'Not set');
 
@@ -46,6 +78,7 @@
       selected = [];
       pending = {};
       past = [];
+      aiming = false;
       if (!photos.length) message = 'No photos in this folder.';
       // Wait for the list to reach the map before fitting it.
       requestAnimationFrame(() => map.fit());
@@ -57,6 +90,7 @@
   }
 
   function pick(path: string, more: boolean) {
+    aiming = false;
     if (!more) selected = [path];
     else if (selected.includes(path)) selected = selected.filter((p) => p !== path);
     else selected = [...selected, path];
@@ -72,8 +106,28 @@
     if (!marker) return;
     past = [...past, pending];
     const next = { ...pending };
-    for (const path of selected) next[path] = trail[step];
+    for (const path of selected) next[path] = { ...next[path], ...trail[step] };
     pending = next;
+  }
+
+  function setView(paths: string[], view: LatLon) {
+    past = [...past, pending];
+    pending = { ...pending, ...Object.fromEntries(paths.map((path) => [path, { ...pending[path], view }])) };
+    message = '';
+  }
+
+  function click(at: LatLon, reach: number) {
+    if (!aiming) return place(at);
+    const paths = placed.filter((p) => aim(p.at!, at, reach)).map((p) => p.path);
+    if (!paths.length) {
+      message = 'That is where the photo was taken. Click what it shows.';
+      return;
+    }
+    setView(paths, at);
+    const here = placed.length - paths.length;
+    if (here) message = `${here} ${here === 1 ? 'photo was' : 'photos were'} taken right there and left out.`;
+    showDirection = true;
+    aiming = false;
   }
 
   async function openTrack() {
@@ -94,7 +148,7 @@
 
   function applyMatch(found: { path: string; at: LatLon; ele: number | null }[]) {
     past = [...past, pending];
-    pending = { ...pending, ...Object.fromEntries(found.map(({ path, at, ele }) => [path, { at, ele }])) };
+    pending = { ...pending, ...Object.fromEntries(found.map(({ path, at, ele }) => [path, { ...pending[path], at, ele }])) };
     message = '';
     requestAnimationFrame(() => map.fit(found.map((f) => f.path)));
   }
@@ -114,12 +168,19 @@
     dialog?.close();
     try {
       const results = await save(
-        changes.map((p) => ({ path: p.path, lat: p.at![0], lon: p.at![1], ele: pending[p.path].ele })),
+        changes.map((p) => {
+          const { at = null, ele = null } = pending[p.path];
+          return { path: p.path, position: at, ele, direction: p.turned };
+        }),
       );
       const done = new Set(results.filter((r) => !r.error).map((r) => r.path));
-      photos = photos.map((p) =>
-        done.has(p.path) ? { ...p, position: pending[p.path].at, ele: pending[p.path].ele ?? p.ele } : p,
-      );
+      const written = new globalThis.Map(changes.filter((p) => done.has(p.path)).map((p) => [p.path, p]));
+      photos = photos.map((p) => {
+        const now = written.get(p.path);
+        if (!now) return p;
+        const { at: position, view, direction, magnetic } = now;
+        return { ...p, position, view, direction, magnetic, ele: pending[p.path].ele ?? p.ele };
+      });
       pending = Object.fromEntries(Object.entries(pending).filter(([path]) => !done.has(path)));
       past = [];
       const failed = results.filter((r) => r.error);
@@ -133,6 +194,8 @@
     }
   }
 </script>
+
+<svelte:window onkeydown={(e) => e.key === 'Escape' && (aiming = false)} />
 
 <div class="app" inert={!!busy}>
   <header>
@@ -176,18 +239,27 @@
       <button disabled={step <= 0} onclick={() => { step -= 1; showMarker = true; }}>Previous</button>
       <button disabled={step >= trail.length - 1} onclick={() => { step += 1; showMarker = true; }}>Next</button>
       <span class="gap"></span>
+      <button aria-pressed={showDirection} onclick={() => (showDirection = !showDirection)}>Direction</button>
+      <button aria-pressed={showDirections} disabled={!showPhotos} onclick={() => (showDirections = !showDirections)}>All directions</button>
+      <button aria-pressed={aiming} disabled={!placed.length} onclick={() => (aiming = !aiming)}>Set direction</button>
+      <span class="gap"></span>
       <button aria-pressed={showPhotos} onclick={() => (showPhotos = !showPhotos)}>Photo positions</button>
       <button onclick={() => map.fit()}>Zoom to all</button>
       <button disabled={!selected.length} onclick={() => map.fit(selected)}>Zoom to selection</button>
     </div>
     <div class="canvas">
-      <Map bind:this={map} photos={shown} {selected} {marker} {showPhotos} onplace={(at) => place(at)} onpick={pick} />
+      <Map
+        bind:this={map} photos={shown} {selected} {marker} {showPhotos} {showDirection} {showDirections} {aiming}
+        onplace={click} onpick={pick} onview={(path, view) => setView([path], view)}
+      />
+      <p class="hint" aria-live="polite">{hint}</p>
     </div>
     {#if focused}
       <dl>
         <dt>File</dt><dd>{focused.name}</dd>
         <dt>Taken</dt><dd>{focused.taken ?? 'Unknown'}</dd>
         <dt>Position</dt><dd>{format(focused.at)}</dd>
+        <dt>Direction</dt><dd>{formatDirection(focused.direction, focused.magnetic)}</dd>
       </dl>
     {/if}
   </main>
@@ -207,10 +279,10 @@
   <dialog bind:this={dialog} onclose={() => (reviewing = false)}>
     <h2>Save {changes.length} {changes.length === 1 ? 'photo' : 'photos'}?</h2>
     <table>
-      <thead><tr><th>Photo</th><th>Old position</th><th>New position</th></tr></thead>
+      <thead><tr><th>Photo</th><th>Field</th><th>Now</th><th>After saving</th></tr></thead>
       <tbody>
-        {#each changes as p (p.path)}
-          <tr><td>{p.name}</td><td>{format(p.position)}</td><td>{format(p.at)}</td></tr>
+        {#each rows as r (r.photo + r.field)}
+          <tr><td>{r.photo}</td><td>{r.field}</td><td>{r.now}</td><td>{r.then}</td></tr>
         {/each}
       </tbody>
     </table>
@@ -242,6 +314,8 @@
   .toolbar { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 8px; background: var(--panel); }
   .gap { width: 12px; }
   .canvas { position: relative; flex: 1; }
+  .hint { position: absolute; left: 14px; top: 14px; margin: 0; max-width: 70%; padding: 10px 14px; border-radius: 6px; background: var(--ink); color: var(--panel); font-weight: 600; pointer-events: none; }
+  .hint:empty { display: none; }
   dl { display: flex; flex-wrap: wrap; gap: 4px 8px; margin: 0; padding: 8px 16px; background: var(--panel); }
   dt { color: var(--muted); }
   dd { margin: 0 16px 0 0; font-weight: 600; }

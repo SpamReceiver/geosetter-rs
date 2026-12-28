@@ -148,48 +148,114 @@ fn has_hash(tags: &Map<String, Value>) -> bool {
     tags.keys().any(|k| k.ends_with(":ImageDataHash"))
 }
 
-/// Writes on a checked copy that then replaces the file; see `safe`.
-/// On any error or warning the original stays as it was.
+/// Where the camera pointed.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Direction {
+    /// Clockwise from true north.
+    pub degrees: f64,
+    /// Latitude and longitude of what was photographed.
+    pub view: (f64, f64),
+    /// Distance to it.
+    pub metres: f64,
+}
+
+/// (group, tag, value as given to ExifTool with -n, i.e. without conversion)
+type Want = Vec<(&'static str, &'static str, String)>;
+
+fn want_position(p: &Point, sidecar: bool, want: &mut Want) {
+    want.push(("XMP", "GPSLatitude", p.lat.to_string()));
+    want.push(("XMP", "GPSLongitude", p.lon.to_string()));
+    if !sidecar {
+        let (ns, ew) = hemispheres(p.lat, p.lon);
+        want.push(("EXIF", "GPSLatitude", p.lat.abs().to_string()));
+        want.push(("EXIF", "GPSLatitudeRef", ns));
+        want.push(("EXIF", "GPSLongitude", p.lon.abs().to_string()));
+        want.push(("EXIF", "GPSLongitudeRef", ew));
+    }
+    if let Some(e) = p.ele {
+        for group in groups(sidecar) {
+            want.push((group, "GPSAltitude", e.abs().to_string()));
+            want.push((group, "GPSAltitudeRef", u8::from(e < 0.0).to_string()));
+        }
+    }
+}
+
+/// Bearing and distance are written too, so that older ones cannot contradict the new view point.
+fn want_direction(d: &Direction, sidecar: bool, want: &mut Want) {
+    let (lat, lon) = d.view;
+    want.push(("XMP", "GPSDestLatitude", lat.to_string()));
+    want.push(("XMP", "GPSDestLongitude", lon.to_string()));
+    if !sidecar {
+        let (ns, ew) = hemispheres(lat, lon);
+        want.push(("EXIF", "GPSDestLatitude", lat.abs().to_string()));
+        want.push(("EXIF", "GPSDestLatitudeRef", ns));
+        want.push(("EXIF", "GPSDestLongitude", lon.abs().to_string()));
+        want.push(("EXIF", "GPSDestLongitudeRef", ew));
+    }
+    let degrees = ((d.degrees * 100.0).round() / 100.0).rem_euclid(360.0);
+    let km = d.metres.round() / 1000.0;
+    for group in groups(sidecar) {
+        for (tag, value) in [
+            ("GPSImgDirection", degrees.to_string()),
+            ("GPSImgDirectionRef", "T".into()),
+            ("GPSDestBearing", degrees.to_string()),
+            ("GPSDestBearingRef", "T".into()),
+            ("GPSDestDistance", km.to_string()),
+            ("GPSDestDistanceRef", "K".into()),
+        ] {
+            want.push((group, tag, value));
+        }
+    }
+}
+
+fn groups(sidecar: bool) -> &'static [&'static str] {
+    if sidecar {
+        &["XMP"]
+    } else {
+        &["XMP", "EXIF"]
+    }
+}
+
+fn hemispheres(lat: f64, lon: f64) -> (String, String) {
+    (
+        if lat < 0.0 { "S" } else { "N" }.into(),
+        if lon < 0.0 { "W" } else { "E" }.into(),
+    )
+}
+
+/// Writes the position and, if the photo does not store one, the UTC offset.
 pub fn write_position(
     tool: &str,
     photo: &Path,
     p: &Point,
     offset: Option<&str>,
 ) -> Result<PathBuf> {
+    write(tool, photo, Some(p), None, offset)
+}
+
+/// Writes on a checked copy that then replaces the file; see `safe`.
+/// On any error or warning the original stays as it was.
+/// Whatever is `None` is left as it is in the photo.
+pub fn write(
+    tool: &str,
+    photo: &Path,
+    position: Option<&Point>,
+    direction: Option<&Direction>,
+    offset: Option<&str>,
+) -> Result<PathBuf> {
     let (file, sidecar) = target(photo);
-    let (south, west) = (p.lat < 0.0, p.lon < 0.0);
-    // (group, tag, value as given to ExifTool with -n, i.e. without conversion)
-    let mut want = vec![
-        ("XMP", "GPSLatitude", p.lat.to_string()),
-        ("XMP", "GPSLongitude", p.lon.to_string()),
-    ];
-    let ele = p
-        .ele
-        .map(|e| (e.abs().to_string(), u8::from(e < 0.0).to_string()));
-    if let Some((e, r)) = &ele {
-        want.push(("XMP", "GPSAltitude", e.clone()));
-        want.push(("XMP", "GPSAltitudeRef", r.clone()));
+    let mut want = Want::new();
+    if let Some(p) = position {
+        want_position(p, sidecar, &mut want);
     }
-    if !sidecar {
-        want.push(("EXIF", "GPSLatitude", p.lat.abs().to_string()));
-        want.push((
-            "EXIF",
-            "GPSLatitudeRef",
-            if south { "S" } else { "N" }.into(),
-        ));
-        want.push(("EXIF", "GPSLongitude", p.lon.abs().to_string()));
-        want.push((
-            "EXIF",
-            "GPSLongitudeRef",
-            if west { "W" } else { "E" }.into(),
-        ));
-        if let Some((e, r)) = &ele {
-            want.push(("EXIF", "GPSAltitude", e.clone()));
-            want.push(("EXIF", "GPSAltitudeRef", r.clone()));
-        }
-        if let Some(o) = offset {
-            want.push(("EXIF", "OffsetTimeOriginal", o.to_owned()));
-        }
+    if let Some(d) = direction {
+        want_direction(d, sidecar, &mut want);
+    }
+    if let Some(o) = offset.filter(|_| !sidecar) {
+        want.push(("EXIF", "OffsetTimeOriginal", o.to_owned()));
+    }
+    if want.is_empty() {
+        bail!("nothing to write");
     }
     let written: Vec<&str> = want.iter().map(|w| w.1).collect();
     let sets = || want.iter().map(|(g, t, v)| format!("-{g}:{t}={v}"));
@@ -259,6 +325,14 @@ pub struct Info {
     pub position: Option<(f64, f64)>,
     /// Metres above sea level.
     pub ele: Option<f64>,
+    /// Where the camera pointed, in degrees clockwise from north.
+    pub direction: Option<f64>,
+    /// `direction` counts from magnetic instead of true north.
+    pub magnetic: bool,
+    /// Latitude and longitude of what was photographed.
+    pub view: Option<(f64, f64)>,
+    /// Horizontal field of view in degrees, if the focal length and sensor size are known.
+    pub fov: Option<f64>,
 }
 
 fn info(path: &Path, v: &Value) -> Info {
@@ -273,18 +347,32 @@ fn info(path: &Path, v: &Value) -> Info {
             .map(str::to_owned),
         position: num("GPSLatitude").zip(num("GPSLongitude")),
         ele: num("GPSAltitude"),
+        direction: num("GPSImgDirection").map(|d| d.rem_euclid(360.0)),
+        magnetic: v["GPSImgDirectionRef"].as_str() == Some("M"),
+        view: num("GPSDestLatitude").zip(num("GPSDestLongitude")),
+        // A focus distance may follow the angle.
+        fov: num("FOV").or_else(|| v["FOV"].as_str()?.split(' ').next()?.parse().ok()),
     }
 }
 
-/// Reads one photo. Positions of RAW and other files come from their sidecar if there is one.
+/// Reads one photo. Position and direction of RAW and other files come from their sidecar if there is one.
 pub fn read_info(tool: &str, photo: &Path) -> Result<Info> {
-    // Composite GPS values carry the sign of the hemisphere reference.
+    // Without a group ExifTool prefers its composite values, which carry the sign of the
+    // hemisphere reference. Sidecars have no composites for these; their own values are signed.
     let gps = [
-        "-Composite:GPSLatitude",
-        "-Composite:GPSLongitude",
+        "-GPSLatitude",
+        "-GPSLongitude",
         "-Composite:GPSAltitude",
+        "-GPSImgDirection",
+        "-GPSImgDirectionRef",
+        "-GPSDestLatitude",
+        "-GPSDestLongitude",
     ];
-    let mut tags = vec!["-EXIF:DateTimeOriginal", "-EXIF:OffsetTimeOriginal"];
+    let mut tags = vec![
+        "-EXIF:DateTimeOriginal",
+        "-EXIF:OffsetTimeOriginal",
+        "-Composite:FOV",
+    ];
     tags.extend(gps);
     let mut out = info(photo, &read_json(tool, photo, &tags)?);
     let (file, sidecar) = target(photo);
@@ -292,6 +380,9 @@ pub fn read_info(tool: &str, photo: &Path) -> Result<Info> {
         let side = info(photo, &read_json(tool, &file, &gps)?);
         if side.position.is_some() {
             (out.position, out.ele) = (side.position, side.ele);
+        }
+        if side.direction.is_some() {
+            (out.direction, out.magnetic, out.view) = (side.direction, side.magnetic, side.view);
         }
     }
     Ok(out)

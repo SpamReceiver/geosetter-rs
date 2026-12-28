@@ -10,9 +10,19 @@ export type Photo = {
   offset: string | null;
   position: LatLon | null;
   ele: number | null;
+  /** Where the camera pointed, in degrees clockwise from north. */
+  direction: number | null;
+  /** `direction` counts from magnetic instead of true north. */
+  magnetic: boolean;
+  /** What was photographed. */
+  view: LatLon | null;
+  /** Horizontal field of view in degrees. */
+  fov: number | null;
   error: string | null;
 };
-export type Change = { path: string; lat: number; lon: number; ele: number | null };
+export type Aim = { degrees: number; view: LatLon; metres: number };
+/** What is null stays as it is in the photo. */
+export type Change = { path: string; position: LatLon | null; ele: number | null; direction: Aim | null };
 export type Saved = { path: string; error: string | null };
 
 /** Unix seconds, latitude, longitude, altitude. */
