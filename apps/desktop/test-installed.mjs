@@ -153,8 +153,20 @@ try {
   await sleep(1000);
   socket.close();
   const ended = once(app, 'exit');
-  execFileSync('taskkill', ['/PID', String(app.pid)]);
-  await Promise.race([ended, sleep(20000).then(() => Promise.reject(new Error('the app did not close')))]);
+  // Only the main window is closed; the photo window must follow. `taskkill` would pick either of them.
+  execFileSync('powershell', ['-NoProfile', '-Command', `
+    $api = Add-Type -PassThru -Name Api -Namespace Test -MemberDefinition '
+      [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string type, string title);
+      [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);'
+    $window = $api::FindWindow([NullString]::Value, 'geosetter-rs')
+    if ($window -eq [IntPtr]::Zero) { throw 'no main window' }
+    if (-not $api::PostMessage($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)) { throw 'cannot close the main window' }
+  `], { stdio: 'inherit' });
+  await Promise.race([ended, sleep(20000)]);
+  if (app.exitCode === null) {
+    const open = await pages().then((all) => all.map((p) => p.url), String);
+    throw new Error(`the app did not close; still open: ${open}`);
+  }
   await sleep(3000); // the browser part of the app ends a little later
   app = start();
   await connect();
