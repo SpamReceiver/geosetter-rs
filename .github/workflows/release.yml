@@ -86,6 +86,8 @@ jobs:
   installer:
     needs: ci
     uses: ./.github/workflows/installer.yml
+    secrets:
+      SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
 
   draft:
     needs: [build, installer]
@@ -110,7 +112,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          SIGNED: ${{ needs.installer.outputs.signed }}
         run: |
-          flags=(--draft --verify-tag --generate-notes --title "$GITHUB_REF_NAME")
+          repo="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          if [ "$SIGNED" = true ]; then
+            signing="The Windows installer is code-signed. Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). The other files are not signed."
+          else
+            signing="These files are not code-signed, so Windows and macOS warn before they start."
+          fi
+          notes="Place photos on a map or match them to a GPS track. For Windows, download the file that ends in \`setup.exe\`. [Features]($repo#features)
+
+          $signing [Code signing policy]($repo#code-signing-policy) | [Privacy]($repo/blob/main/PRIVACY.md)"
+          flags=(--draft --verify-tag --generate-notes --notes "$notes" --title "$GITHUB_REF_NAME")
           case "$GITHUB_REF_NAME" in *-*) flags+=(--prerelease) ;; esac
           gh release create "$GITHUB_REF_NAME" "${flags[@]}" dist/*
