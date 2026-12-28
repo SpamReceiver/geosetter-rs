@@ -8,7 +8,8 @@
     "build": "vite build",
     "check": "svelte-check --tsconfig ./tsconfig.json && node check-help.mjs",
     "tauri": "tauri",
-    "installer": "node get-exiftool.mjs && tauri build --config src-tauri/installer.conf.json -- --locked"
+    "installer": "node get-exiftool.mjs && tauri build --config src-tauri/installer.conf.json -- --locked",
+    "installer:signed-parts": "tauri bundle --config src-tauri/installer.conf.json --config src-tauri/sign.conf.json"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",

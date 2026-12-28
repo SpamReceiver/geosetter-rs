@@ -1,0 +1,5 @@
+{
+  "bundle": {
+    "windows": { "signCommand": { "cmd": "node", "args": ["../sign-parts.mjs", "%1"] } }
+  }
+}

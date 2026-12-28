@@ -45,6 +45,10 @@ An independent project, not affiliated with or endorsed by GeoSetter. See [Ackno
 
 - Choose **Help** or press F1 for searchable help that opens at the topic for the current step. It works without a network connection.
 
+**Privacy**
+
+- No account and no usage statistics; photos never leave your computer. The map and the place search use the internet: see the [privacy statement](PRIVACY.md).
+
 **Platforms**
 
 - Windows: an installer that includes ExifTool. macOS and Linux: build from source.
@@ -125,7 +129,9 @@ To find a spot, type a place, an address or coordinates into the field on the ma
 
 ### Windows installer
 
-It installs for the current user, needs no administrator rights and brings its own ExifTool. There is no release yet: open the newest [Windows installer run](../../actions/workflows/installer.yml) and download the artifact (needs a GitHub login). The installer is not code-signed, so Windows warns before it starts.
+It installs for the current user, needs no administrator rights and brings its own ExifTool. Remove it under **Settings > Apps** in Windows.
+
+Download it from the [releases](../../releases). For a test build, or if there is no release yet, open the newest [Windows installer run](../../actions/workflows/installer.yml) and download the artifact (needs a GitHub login). The installer is not code-signed yet, so Windows warns before it starts. See the [code signing policy](#code-signing-policy).
 
 To build it on Windows:
 
@@ -174,7 +180,20 @@ Every push to `main` and every pull request is checked for formatting, linted an
 
 To check a download: `gh attestation verify <file> --repo <owner>/<repo>`
 
-The files are not code-signed yet, so Windows and macOS will show a warning.
+The files are not code-signed yet, so Windows and macOS show a warning. The Windows installer can be signed through SignPath once that is set up: [.signpath/README.md](.signpath/README.md).
+
+## Code signing policy
+
+**No file is signed yet.** The project plans to use the free code signing for open-source projects. Once SignPath Foundation has accepted it, this applies to the Windows installer, the desktop app in it and its uninstaller:
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+- Signed files are built from this repository by GitHub Actions, from a version tag on `main`. Every signing request is approved by hand.
+- Committers, reviewers and approvers: [SpamReceiver](https://github.com/SpamReceiver). Changes proposed by anyone else are reviewed before they are merged.
+- ExifTool in the installer comes unchanged from its author and is not signed by this project. The command line tool and the files for macOS and Linux are not signed.
+- Report a signed file that looks wrong as described in [SECURITY.md](SECURITY.md).
+
+Privacy: the app loads maps and looks up places on the internet, and sends no photos. The [privacy statement](PRIVACY.md) lists every connection.
 
 ## Acknowledgements
 

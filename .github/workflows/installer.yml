@@ -1,11 +1,24 @@
 name: Windows installer
 
 # Builds the installer, installs it and tries the installed app.
+# Signs it only for a release, and only once SignPath is set up. See .signpath/README.md.
 on:
   pull_request:
-    paths: [apps/desktop/**, crates/core/**, Cargo.lock, .github/workflows/installer.yml]
+    paths: [apps/desktop/**, crates/core/**, Cargo.lock, .github/workflows/installer.yml, .signpath/**]
   workflow_call: # the release workflow adds the installer to the draft
+    secrets:
+      SIGNPATH_API_TOKEN:
+        required: false
+    outputs:
+      signed:
+        description: "true if the installer is code-signed"
+        value: ${{ jobs.installer.outputs.signed }}
   workflow_dispatch:
+    inputs:
+      test-signing:
+        description: Sign with the SignPath test certificate
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -17,7 +30,13 @@ concurrency:
 jobs:
   installer:
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' && github.event_name != 'pull_request' && 350 || 45 }}
+    env:
+      # Empty: do not sign.
+      SIGNING_POLICY: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' && (startsWith(github.ref, 'refs/tags/v') && 'release-signing' || inputs.test-signing && 'test-signing') || '' }}
+      SIGN_DIR: ${{ github.workspace }}\signing
+    outputs:
+      signed: ${{ steps.signed.outputs.signed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -25,6 +44,7 @@ jobs:
       - run: rustup toolchain install stable --profile minimal && rustup default stable
         shell: bash
       - name: Build
+        id: build
         shell: bash
         working-directory: apps/desktop
         run: |
@@ -33,6 +53,78 @@ jobs:
           version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "geosetter-desktop") | .version' | tr -d '\r')
           mkdir ../../dist
           cp ../../target/release/bundle/nsis/*-setup.exe "../../dist/geosetter-rs-v$version-x86_64-pc-windows-msvc-setup.exe"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # A person approves both signing requests in SignPath. Without approval, the workflow fails.
+      - name: Take out the program and the uninstaller
+        if: env.SIGNING_POLICY != ''
+        working-directory: apps/desktop
+        env:
+          SIGN_STEP: collect
+        run: npm run installer:signed-parts
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: unsigned-app
+        if: env.SIGNING_POLICY != ''
+        with:
+          name: unsigned-app
+          path: signing/unsigned/*
+          if-no-files-found: error
+          retention-days: 7
+      - name: Sign the program and the uninstaller
+        if: env.SIGNING_POLICY != ''
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: geosetter-rs
+          signing-policy-slug: ${{ env.SIGNING_POLICY }}
+          artifact-configuration-slug: app
+          github-artifact-id: ${{ steps.unsigned-app.outputs.artifact-id }}
+          parameters: 'version: "${{ steps.build.outputs.version }}"'
+          wait-for-completion-timeout-in-seconds: 9000
+          output-artifact-directory: signing/signed
+      - name: Pack the installer with the signed files
+        if: env.SIGNING_POLICY != ''
+        shell: bash
+        working-directory: apps/desktop
+        env:
+          SIGN_STEP: insert
+        run: |
+          npm run installer:signed-parts
+          cp ../../target/release/bundle/nsis/*-setup.exe ../../dist/*-setup.exe
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: unsigned-installer
+        if: env.SIGNING_POLICY != ''
+        with:
+          name: unsigned-installer
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
+      - name: Sign the installer
+        if: env.SIGNING_POLICY != ''
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: geosetter-rs
+          signing-policy-slug: ${{ env.SIGNING_POLICY }}
+          artifact-configuration-slug: installer
+          github-artifact-id: ${{ steps.unsigned-installer.outputs.artifact-id }}
+          parameters: 'version: "${{ steps.build.outputs.version }}"'
+          wait-for-completion-timeout-in-seconds: 9000
+          output-artifact-directory: dist
+      - name: Check the signatures
+        id: signed
+        if: env.SIGNING_POLICY != ''
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.build.outputs.version }}
+        run: |
+          # Windows does not trust the test certificate, so its name is not checked.
+          $signer = if ($env:SIGNING_POLICY -eq "release-signing") { "SignPath Foundation" }
+          apps/desktop/test-signatures.ps1 (Get-Item dist/*-setup.exe) $env:VERSION $signer
+          "signed=true" >> $env:GITHUB_OUTPUT
+
       - name: Install and try the app
         shell: pwsh
         run: |
@@ -69,3 +161,26 @@ jobs:
           path: dist/*
           if-no-files-found: error
           retention-days: 30
+
+      # Shows that signing works without SignPath. The result is thrown away.
+      - name: Rehearse signing with a throwaway certificate
+        if: github.event_name == 'pull_request'
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.build.outputs.version }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=geosetter-rs rehearsal" -CertStoreLocation Cert:\CurrentUser\My
+          $sign = { param($file) if (-not (Set-AuthenticodeSignature $file $cert -HashAlgorithm SHA256).SignerCertificate) { throw "$file was not signed" } }
+          Push-Location apps/desktop
+          $env:SIGN_STEP = "collect"
+          npm run installer:signed-parts
+          Copy-Item "$env:SIGN_DIR\unsigned" "$env:SIGN_DIR\signed" -Recurse
+          & $sign "$env:SIGN_DIR\signed\geosetter-desktop.exe"
+          & $sign "$env:SIGN_DIR\signed\uninstall.exe"
+          $env:SIGN_STEP = "insert"
+          npm run installer:signed-parts
+          Pop-Location
+          $setup = Get-Item target/release/bundle/nsis/*-setup.exe
+          & $sign $setup.FullName
+          apps/desktop/test-signatures.ps1 $setup $env:VERSION
