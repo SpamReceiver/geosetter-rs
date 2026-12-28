@@ -64,3 +64,19 @@ jobs:
           exiftool -ver
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
+
+  # The branch rule on main requires only this job, so jobs can be added or renamed freely.
+  ci-passed:
+    name: CI passed
+    if: always()
+    needs: [format, oldest-rust, test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every job must have succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do [ "$result" = success ]; done
