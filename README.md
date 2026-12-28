@@ -142,7 +142,7 @@ Any error or ExifTool warning stops the write and leaves the photo as it was. On
 
 ## Releasing
 
-Every push to `main` and every pull request is formatted, linted and tested on Windows, Ubuntu and macOS.
+Every push to `main` and every pull request is checked for formatting, linted and tested on Windows, Ubuntu and macOS. If GitHub has no macOS machine, a pull request can be merged without that test, and its checks show a warning. A release still needs it.
 
 1. Set the version in `Cargo.toml`, run `cargo check` to update `Cargo.lock`, and merge to `main`.
 2. Tag that commit: `git tag v0.1.0 && git push origin v0.1.0`
