@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import ArrowLeftIcon from '@lucide/svelte/icons/arrow-left';
   import ArrowRightIcon from '@lucide/svelte/icons/arrow-right';
   import CircleQuestionMarkIcon from '@lucide/svelte/icons/circle-question-mark';
@@ -21,7 +21,7 @@
   import StarIcon from '@lucide/svelte/icons/star';
   import TablePropertiesIcon from '@lucide/svelte/icons/table-properties';
   import Undo2Icon from '@lucide/svelte/icons/undo-2';
-  import { ask, folderReady, loadTrack, openFolder, pickFolder, pickTracks, readRest, save, stopReading, type LatLon, type Photo, type Place, type Progress, type TrackPoint } from './api';
+  import { ask, beforeExit, folderReady, loadTrack, openFolder, pickFolder, pickTracks, readRest, save, stopReading, type LatLon, type Photo, type Place, type Progress, type TrackPoint } from './api';
   import { aim, formatDirection } from './geo';
   import Areas, { type Edit } from './Areas.svelte';
   import { layout } from './layout.svelte';
@@ -67,6 +67,7 @@
   let saves = $state(0);
   // Looking for the last folder; choosing another one ends that.
   let resuming = false;
+  let asking = false;
   let map: Map;
   let list: HTMLElement;
   let dialog = $state<HTMLDialogElement>();
@@ -134,8 +135,24 @@
     if (busy) progress = p;
   }
 
+  /** Whether nothing gets lost, or the person agrees to lose it. */
+  async function mayDiscard(action: string, okLabel: string) {
+    if (asking) return false;
+    // A text that is still being typed counts as a change.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    await tick();
+    if (!changes.length) return true;
+    asking = true;
+    try {
+      const count = changes.length === 1 ? '1 photo has' : `${changes.length} photos have`;
+      return await ask(`${count} unsaved changes. They are lost if you ${action}.`, okLabel);
+    } finally {
+      asking = false;
+    }
+  }
+
   async function choose() {
-    if (changes.length && !(await ask('Discard the unsaved changes?', 'Discard'))) return;
+    if (!(await mayDiscard('open another folder', 'Discard changes'))) return;
     if (resuming) message = '';
     resuming = false;
     const picked = await pickFolder();
@@ -155,7 +172,10 @@
     else message = `The last folder is not available: ${last}. If it is on another drive, connect it and choose Open folder.`;
   }
 
-  onMount(() => void resume());
+  onMount(() => {
+    void beforeExit(() => mayDiscard('exit', 'Exit without saving'));
+    void resume();
+  });
 
   function openPhotos(path: string) {
     return read(async () => {
