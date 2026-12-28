@@ -1,4 +1,5 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import { confirm, open } from '@tauri-apps/plugin-dialog';
 
 export type LatLon = [number, number];
@@ -57,6 +58,11 @@ export async function pickTracks(): Promise<string[] | null> {
 }
 /** Not `window.confirm`: Tauri replaces it with one that returns a promise, which always counts as yes. */
 export const ask = (question: string, okLabel: string) => confirm(question, { title: 'geosetter-rs', kind: 'warning', okLabel });
+/** Closing the window waits for `mayExit` and is called off if that says no. */
+export const beforeExit = (mayExit: () => Promise<boolean>) =>
+  getCurrentWindow().onCloseRequested(async (event) => {
+    if (!(await mayExit())) event.preventDefault();
+  });
 export const folderReady = (folder: string) => invoke<boolean>('folder_ready', { folder });
 export const openFolder = (folder: string, onProgress: OnProgress) =>
   invoke<Reading>('open_folder', { folder, progress: new Channel(onProgress) });

@@ -39,7 +39,7 @@ An independent project, not affiliated with or endorsed by GeoSetter. See [Ackno
 
 **Save safely**
 
-- The desktop app lists every change for review before it writes, can undo unsaved changes, and shows progress and a busy mouse cursor while it reads or saves. The command line tool only previews unless told to write.
+- The desktop app lists every change for review before it writes, can undo unsaved changes, asks before you exit or open another folder with unsaved changes, and shows progress and a busy mouse cursor while it reads or saves. The command line tool only previews unless told to write.
 - JPEG and TIFF are changed through a checked copy, and the first original is kept. Saving waits briefly if another program has the photo open. RAW files are never written; their data goes to an XMP sidecar. See [How files are written](#how-files-are-written).
 
 **Built-in help** (desktop app)

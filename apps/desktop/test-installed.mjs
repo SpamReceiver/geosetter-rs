@@ -51,6 +51,18 @@ async function connect(viewer = false) {
   };
 }
 
+// Closes the main window as a person would. `taskkill` would pick either window.
+function closeMainWindow() {
+  execFileSync('powershell', ['-NoProfile', '-Command', `
+    $api = Add-Type -PassThru -Name Api -Namespace Test -MemberDefinition '
+      [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string type, string title);
+      [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);'
+    $window = $api::FindWindow([NullString]::Value, 'geosetter-rs')
+    if ($window -eq [IntPtr]::Zero) { throw 'no main window' }
+    if (-not $api::PostMessage($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)) { throw 'cannot close the main window' }
+  `], { stdio: 'inherit' });
+}
+
 try {
   const send = async (method, params = {}) => {
     const m = await new Promise((ok) => {
@@ -92,11 +104,20 @@ try {
   await connect();
   await send('Log.enable');
   await until('interface', () => run(`!!document.querySelector('.canvas')`));
-  // The folder dialog belongs to Windows, so answer it here. Everything else is the real app.
-  await run(`(() => { const real = window.fetch; window.fetch = (url, ...rest) =>
-    decodeURIComponent(String(url?.url ?? url)).includes('plugin:dialog|open')
-      ? Promise.resolve(new Response(${JSON.stringify(JSON.stringify(photos))}, { headers: { 'Content-Type': 'application/json', 'Tauri-Response': 'ok' } }))
-      : real(url, ...rest); })()`);
+  // The dialogs belong to Windows, so answer them here: the folder, and Cancel to every question. Everything else is the real app.
+  await call((folder) => {
+    const real = window.fetch;
+    const answer = (value) =>
+      Promise.resolve(new Response(JSON.stringify(value), { headers: { 'Content-Type': 'application/json', 'Tauri-Response': 'ok' } }));
+    window.questions = 0;
+    window.fetch = (url, ...rest) => {
+      const command = decodeURIComponent(String(url?.url ?? url));
+      if (command.includes('plugin:dialog|open')) return answer(folder);
+      if (!command.includes('plugin:dialog|message')) return real(url, ...rest);
+      window.questions += 1;
+      return answer('Cancel');
+    };
+  }, photos);
 
   await click('Open folder');
   await until('photo in the list', async () => {
@@ -132,6 +153,12 @@ try {
     await send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 });
   await click('Assign to 1');
   await shot('2-assigned.png');
+
+  // With an unsaved change the app must ask, and stay open after Cancel.
+  closeMainWindow();
+  await until('question before exiting', () => run('window.questions === 1'));
+  await sleep(2000);
+  if (app.exitCode !== null) throw new Error('the app closed in spite of Cancel');
 
   // The photo window stays open while the photo is saved, which Windows refuses if the file is in use.
   const preview = await until('preview', () =>
@@ -171,15 +198,7 @@ try {
   await sleep(1000);
   socket.close();
   const ended = once(app, 'exit');
-  // Only the main window is closed; the photo window must follow. `taskkill` would pick either of them.
-  execFileSync('powershell', ['-NoProfile', '-Command', `
-    $api = Add-Type -PassThru -Name Api -Namespace Test -MemberDefinition '
-      [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string type, string title);
-      [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);'
-    $window = $api::FindWindow([NullString]::Value, 'geosetter-rs')
-    if ($window -eq [IntPtr]::Zero) { throw 'no main window' }
-    if (-not $api::PostMessage($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)) { throw 'cannot close the main window' }
-  `], { stdio: 'inherit' });
+  closeMainWindow(); // the photo window must follow
   await Promise.race([ended, sleep(20000)]);
   if (app.exitCode === null) {
     const open = await pages().then((all) => all.map((p) => p.url), String);

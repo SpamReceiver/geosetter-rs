@@ -568,8 +568,39 @@ fn find_place(
         .map_err(|e| format!("{e:#}"))
 }
 
+/// The usual menu, but Quit closes the main window. The Quit of macOS ends the app at once,
+/// so the app could not ask about unsaved changes.
+#[cfg(target_os = "macos")]
+fn with_quit_that_asks(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
+    use tauri::menu::{Menu, MenuItem};
+    builder
+        .menu(|app| {
+            let menu = Menu::default(app)?;
+            let items = menu.items()?;
+            if let Some(first) = items.first().and_then(|item| item.as_submenu()) {
+                // Quit is the last item of the app's own menu.
+                if let Some(last) = first.items()?.len().checked_sub(1) {
+                    first.remove_at(last)?;
+                }
+                let title = format!("Quit {}", app.package_info().name);
+                first.append(&MenuItem::with_id(app, "quit", title, true, Some("Cmd+Q"))?)?;
+            }
+            Ok(menu)
+        })
+        .on_menu_event(|app, event| {
+            if event.id() == "quit" {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.close();
+                }
+            }
+        })
+}
+
 fn main() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = with_quit_that_asks(builder);
+    builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(
             tauri_plugin_window_state::Builder::default()
