@@ -330,9 +330,9 @@ fn hemispheres(lat: f64, lon: f64) -> (String, String) {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Written {
     pub file: PathBuf,
-    /// False if the drive did not keep the dates of the file itself, for example the day of the
-    /// last change. Those in the metadata are not affected.
-    pub dates_kept: bool,
+    /// What the drive did not keep of the file itself, such as its date. The photo and its
+    /// metadata are complete.
+    pub lost: Vec<String>,
 }
 
 /// Writes the position and, if the photo does not store one, the UTC offset.
@@ -358,7 +358,7 @@ pub fn write(
     texts: &Texts,
 ) -> Result<Written> {
     let (file, sidecar) = target(photo);
-    let written_to = |file, dates_kept| Ok(Written { file, dates_kept });
+    let written_to = |file, lost| Ok(Written { file, lost });
     let texts = plan_texts(tool, photo, texts)?;
     let mut want = Want::new();
     if let Some(p) = position {
@@ -375,12 +375,12 @@ pub fn write(
             bail!("nothing to write");
         };
         if !file.exists() || !holds_location(tool, &file, level)? {
-            return written_to(file, true);
+            return written_to(file, Vec::new());
         }
     }
     // Without a sidecar there is nothing to remove from it.
     if want.is_empty() && !file.exists() && texts.iter().all(|s| s.values.is_empty()) {
-        return written_to(file, true);
+        return written_to(file, Vec::new());
     }
     let removal = remove.map_or_else(Vec::new, |level| location::removal(level, sidecar));
     let written: Vec<&str> = want.iter().map(|w| w.1).collect();
@@ -430,7 +430,7 @@ pub fn write(
         Ok(())
     };
 
-    let dates_kept = if sidecar && !file.exists() {
+    let lost = if sidecar && !file.exists() {
         safe::create(&file, |new| {
             let mut args: Vec<String> = sets().collect();
             args.extend(["-o".to_owned(), arg(new)?, arg(photo)?]);
@@ -445,7 +445,7 @@ pub fn write(
             }
             verify(new)
         })?;
-        true
+        Vec::new()
     } else {
         safe::replace(&file, |copy| {
             let before = snapshot(tool, copy)?;
@@ -464,7 +464,7 @@ pub fn write(
             check_kept(&before, &after, &written, remove, &texts)
         })?
     };
-    written_to(file, dates_kept)
+    written_to(file, lost)
 }
 
 /// Whether a file tells where a photo was taken, also in pictures embedded in it.

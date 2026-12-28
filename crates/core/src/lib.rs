@@ -1,6 +1,8 @@
 mod attrs;
 pub mod exif;
 pub mod location;
+#[cfg(any(windows, test))]
+mod rights;
 mod safe;
 pub mod text;
 pub mod track;

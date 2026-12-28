@@ -7,8 +7,13 @@
 //! | permissions | ACL, by `ReplaceFileW` | mode | mode, ACL |
 //! | owner, group | `ReplaceFileW` | yes | yes |
 //! | tags, streams | by `fs::copy` | extended attributes | extended attributes |
+//!
+//! Network drives refuse some of this. A finished photo is saved anyway and what was lost is
+//! reported, unless more people than before could then open it.
 use crate::safe;
-use anyhow::{bail, Context, Result};
+#[cfg(unix)]
+use anyhow::bail;
+use anyhow::{Context, Result};
 use std::fs::{self, File, FileTimes, Metadata};
 use std::path::Path;
 use std::time::{Duration, SystemTime};
@@ -93,46 +98,97 @@ fn close(a: SystemTime, b: SystemTime) -> bool {
     a.duration_since(b).unwrap_or_else(|e| e.duration()) <= ROUNDING
 }
 
-/// Applies the attributes of `from` to `to`, except for its dates, and checks that they arrived.
-pub fn carry_over(from: &Path, meta: &Metadata, to: &Path) -> Result<()> {
-    #[cfg(unix)]
-    unix::carry_over(from, meta, to)?;
-    #[cfg(not(unix))]
-    let _ = from;
-
-    if fs::metadata(to)?.permissions() != meta.permissions() {
-        bail!("cannot keep the file permissions");
-    }
-    Ok(())
+/// Puts back the marks "hidden" and "system". "Archive" is left alone: Windows sets it on every
+/// changed file, so that backup programs find it. Returns what was lost.
+#[cfg(windows)]
+pub fn restore_marks(meta: &Metadata, file: &Path) -> Option<String> {
+    use std::os::windows::fs::MetadataExt;
+    use windows_sys::Win32::Storage::FileSystem::SetFileAttributesW;
+    const MARKS: u32 = 0x2 | 0x4;
+    let set = || -> std::io::Result<()> {
+        let now = fs::metadata(file)?.file_attributes();
+        let want = now & !MARKS | meta.file_attributes() & MARKS;
+        if now == want {
+            return Ok(());
+        }
+        let name = safe::wide(file)?;
+        // SAFETY: the name is NUL-terminated and outlives the call.
+        if unsafe { SetFileAttributesW(name.as_ptr(), want) } == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        if fs::metadata(file)?.file_attributes() & MARKS != want & MARKS {
+            return Err(std::io::Error::other("ignored by the drive"));
+        }
+        Ok(())
+    };
+    let e = set().err()?;
+    Some(format!("the file may no longer be hidden ({e})"))
 }
 
+/// Applies owner, access rights and extended attributes of `from` to `to`. Fails if others
+/// could then open the file who could not before; returns what else was lost.
 #[cfg(unix)]
-mod unix {
-    use super::*;
-    use std::os::unix::fs::{chown, MetadataExt};
+pub fn carry_over(from: &Path, meta: &Metadata, to: &Path) -> Result<Vec<String>> {
+    use std::os::unix::fs::{chown, MetadataExt, PermissionsExt};
+    let mut lost = Vec::new();
 
-    pub fn carry_over(from: &Path, meta: &Metadata, to: &Path) -> Result<()> {
-        let now = fs::metadata(to)?;
-        if (now.uid(), now.gid()) != (meta.uid(), meta.gid()) {
-            chown(to, Some(meta.uid()), Some(meta.gid())).context("cannot keep the file owner")?;
+    let now = fs::metadata(to)?;
+    if (now.uid(), now.gid()) != (meta.uid(), meta.gid()) {
+        if let Err(e) = chown(to, Some(meta.uid()), Some(meta.gid())) {
+            // Usually only administrators can give files away, but the group may still work.
+            let _ = chown(to, None, Some(meta.gid()));
+            lost.push(format!("the file has a new owner ({e})"));
         }
-        // Err: the file system has no extended attributes, so there are none to keep.
-        for name in xattr::list(from).into_iter().flatten() {
+    }
+
+    // Err: the file system has no extended attributes, so there are none to keep.
+    for name in xattr::list(from).into_iter().flatten() {
+        let label = name.to_string_lossy();
+        let copy = || -> std::io::Result<()> {
             let Some(value) = xattr::get(from, &name)? else {
-                continue;
+                return Ok(());
             };
-            if xattr::get(to, &name)?.as_ref() == Some(&value) {
-                continue;
+            if xattr::get(to, &name).ok().flatten().as_ref() == Some(&value) {
+                return Ok(());
             }
-            let set = xattr::set(to, &name, &value);
+            xattr::set(to, &name, &value)
+        };
+        match copy() {
             // Labels of the security system are assigned by the system itself.
-            if !name.to_string_lossy().starts_with("security.") {
-                set.with_context(|| format!("cannot keep attribute {}", name.to_string_lossy()))?;
+            Err(_) if label.starts_with("security.") => {}
+            // Access lists.
+            Err(e) if label.starts_with("system.") => {
+                return Err(e).context("cannot keep who can open the file");
             }
+            Err(e) => lost.push(format!("the attribute {label} is lost ({e})")),
+            Ok(()) => {}
         }
-        // Last, because changing the owner can clear permission bits.
-        fs::set_permissions(to, meta.permissions())?;
-        Ok(())
+    }
+
+    // Last, because changing the owner can clear permission bits.
+    let now = fs::metadata(to)?;
+    let want = allowed(meta.mode(), now.gid() == meta.gid());
+    let set = fs::set_permissions(to, fs::Permissions::from_mode(want));
+    let got = fs::metadata(to)?.mode();
+    if got & !want & 0o7077 != 0 {
+        // Without an error, the drive only pretended.
+        set.context("cannot keep who can open the file")?;
+        bail!("cannot keep who can open the file: the drive ignores access rights");
+    }
+    if (got ^ meta.mode()) & 0o7777 != 0 {
+        lost.push("fewer people may be able to open the file".into());
+    }
+    Ok(lost)
+}
+
+/// The rights of a file whose group could not be kept: the new group gets what everyone has.
+#[cfg(unix)]
+fn allowed(mode: u32, same_group: bool) -> u32 {
+    let mode = mode & 0o7777;
+    if same_group {
+        mode
+    } else {
+        mode & !0o2070 | (mode & 0o7) << 3
     }
 }
 
@@ -147,5 +203,13 @@ mod tests {
         assert!(close(t + Duration::from_nanos(100), t));
         assert!(!close(t, t + Duration::from_secs(3)));
         assert!(!close(t + Duration::from_secs(3), t));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_new_group_gets_no_more_than_everyone() {
+        assert_eq!(allowed(0o100_640, true), 0o640);
+        assert_eq!(allowed(0o100_640, false), 0o600);
+        assert_eq!(allowed(0o100_664, false), 0o644);
     }
 }

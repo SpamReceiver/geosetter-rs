@@ -3,6 +3,10 @@
 //! All work happens on a copy in the same folder. The copy only takes the
 //! place of the original after it has been checked and flushed to disk.
 use crate::attrs::{self, Dates};
+#[cfg(windows)]
+use crate::rights::Descriptor;
+#[cfg(windows)]
+use anyhow::anyhow;
 use anyhow::{bail, Context, Result};
 use std::ffi::OsString;
 use std::fs::{self, OpenOptions};
@@ -63,22 +67,54 @@ fn temp(path: &Path, role: &str) -> Result<Temp> {
     Ok(Temp(temp))
 }
 
+/// Some network drives cannot flush. The content is read back in any case, so only an error
+/// about the content itself, such as a full disk, counts.
 fn flush(path: &Path) -> Result<()> {
-    patiently("open for flushing", || {
+    let file = patiently("open for flushing", || {
         OpenOptions::new().write(true).open(path)
-    })?
-    .sync_all()
-    .with_context(|| format!("flush {}", path.display()))
+    })?;
+    match file.sync_all() {
+        Err(e) if !unsupported(&e) => Err(e).context("flush to the drive"),
+        _ => Ok(()),
+    }
 }
 
-/// Makes a rename durable. Windows offers no equivalent for folders.
-fn flush_folder(path: &Path) -> Result<()> {
+fn unsupported(e: &io::Error) -> bool {
+    use io::ErrorKind::{InvalidInput, Unsupported};
+    // ENOTTY; on Windows ERROR_INVALID_FUNCTION and ERROR_NOT_SUPPORTED
+    let codes: &[i32] = if cfg!(windows) { &[1, 50] } else { &[25] };
+    matches!(e.kind(), InvalidInput | Unsupported)
+        || e.raw_os_error().is_some_and(|n| codes.contains(&n))
+}
+
+/// Makes a rename durable where the system can do that. Without it the rename is still done.
+fn flush_folder(path: &Path) {
     #[cfg(unix)]
-    if let Some(dir) = std::path::absolute(path)?.parent() {
-        fs::File::open(dir)?.sync_all()?;
+    if let Some(dir) = std::path::absolute(path)
+        .ok()
+        .as_deref()
+        .and_then(Path::parent)
+    {
+        let _ = fs::File::open(dir).and_then(|dir| dir.sync_all());
     }
     #[cfg(not(unix))]
     let _ = path;
+}
+
+/// Copies a file with everything that belongs to it, or, if the drive refuses that, its content.
+fn copy(from: &Path, content: &[u8], to: &Path) -> Result<()> {
+    if patiently("copy", || fs::copy(from, to)).is_err() {
+        let mut options = OpenOptions::new();
+        options.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        patiently("create working copy", || {
+            io::Write::write_all(&mut options.open(to)?, content)
+        })?;
+    }
+    if patiently("check working copy", || fs::read(to))? != content {
+        bail!("working copy differs from the original");
+    }
     Ok(())
 }
 
@@ -88,133 +124,208 @@ pub fn backup_path(path: &Path) -> Result<PathBuf> {
     Ok(path.with_file_name(n))
 }
 
-/// Keeps the first original for good; later writes never replace it.
-/// Returns whether this call created the backup.
-fn back_up(path: &Path, meta: &fs::Metadata, dates: &Dates, content: &[u8]) -> Result<bool> {
+/// Puts the finished copy in the place of the original. The first original is kept for good.
+/// Returns what the drive did not keep.
+#[cfg(unix)]
+fn install(new: Temp, path: &Path, old: &Original) -> Result<Vec<String>> {
+    let mut lost = attrs::carry_over(path, &old.meta, &new.0)?;
     let backup = backup_path(path)?;
-    if backup.exists() {
-        return Ok(false);
-    }
+    let first = !backup.exists();
     // A second name for the original file itself: nothing is copied, and every
     // attribute including the creation date stays with it.
-    #[cfg(unix)]
-    if fs::hard_link(path, &backup).is_ok() {
-        flush_folder(&backup)?;
-        return Ok(true);
+    if first && fs::hard_link(path, &backup).is_err() {
+        let tmp = temp(path, "backup")?;
+        copy(path, &old.content, &tmp.0)?;
+        lost.extend(attrs::carry_over(path, &old.meta, &tmp.0)?);
+        flush(&tmp.0)?;
+        old.dates.give(&tmp.0);
+        fs::rename(&tmp.0, &backup).context("create backup")?;
     }
-    let tmp = temp(path, "backup")?;
-    patiently("create backup", || fs::copy(path, &tmp.0))?;
-    attrs::carry_over(path, meta, &tmp.0)?;
-    flush(&tmp.0)?;
-    dates.give(&tmp.0);
-    if patiently("check backup", || fs::read(&tmp.0))? != content {
-        bail!("backup differs from the original");
+    flush_folder(path);
+    if let Err(e) = fs::rename(&new.0, path) {
+        // Nothing was written, so a backup made just now is only a stray copy.
+        if first && fs::read(path).is_ok_and(|now| now == old.content) {
+            let _ = fs::remove_file(backup);
+        }
+        return Err(e).context("replace original");
     }
-    patiently("create backup", || fs::rename(&tmp.0, &backup))?;
-    flush_folder(&backup)?;
-    Ok(true)
+    flush_folder(path);
+    lost.dedup();
+    Ok(lost)
 }
 
-#[cfg(not(windows))]
-fn swap(new: &Path, path: &Path) -> std::io::Result<()> {
-    fs::rename(new, path)
-}
-
-/// Unlike a rename, this keeps the access rights of the replaced file.
 #[cfg(windows)]
-fn swap(new: &Path, path: &Path) -> std::io::Result<()> {
-    use std::{os::windows::ffi::OsStrExt, ptr};
+pub(crate) fn wide(path: &Path) -> io::Result<Vec<u16>> {
+    use std::os::windows::ffi::OsStrExt;
+    let path = std::path::absolute(path)?;
+    Ok(path.as_os_str().encode_wide().chain([0]).collect())
+}
+
+/// Unlike a rename, this keeps the access rights of the replaced file, or fails.
+/// The original itself becomes the backup.
+#[cfg(windows)]
+fn swap(new: &Path, path: &Path, backup: Option<&Path>) -> io::Result<()> {
+    use std::ptr;
     use windows_sys::Win32::Storage::FileSystem::ReplaceFileW;
-    let wide = |p: &Path| -> std::io::Result<Vec<u16>> {
-        Ok(std::path::absolute(p)?
-            .as_os_str()
-            .encode_wide()
-            .chain([0])
-            .collect())
-    };
     let (path, new) = (wide(path)?, wide(new)?);
-    // SAFETY: both strings are NUL-terminated and outlive the call; the other pointers may be null.
+    let backup = backup.map(wide).transpose()?;
+    // SAFETY: all strings are NUL-terminated and outlive the call; the other pointers may be null.
     let ok = unsafe {
         ReplaceFileW(
             path.as_ptr(),
             new.as_ptr(),
-            ptr::null(),
+            backup.as_ref().map_or(ptr::null(), |b| b.as_ptr()),
             0,
             ptr::null(),
             ptr::null(),
         )
     };
     if ok == 0 {
-        Err(std::io::Error::last_os_error())
+        Err(io::Error::last_os_error())
     } else {
         Ok(())
     }
 }
 
-/// Puts the finished copy in place. `ReplaceFileW` can fail after removing the
-/// old name; the new file is then the only one there and must not be cleaned up.
-fn install(tmp: Temp, path: &Path) -> Result<()> {
-    let Err(e) = patiently("replace original", || swap(&tmp.0, path)) else {
-        return Ok(());
-    };
-    if !path.exists() && patiently("replace original", || fs::rename(&tmp.0, path)).is_err() {
-        let kept = tmp.0.clone();
-        std::mem::forget(tmp);
-        bail!("{e:#}; the finished file is {}", kept.display());
+/// Whether `file` lets nobody in who is kept out by `old`, the descriptor of another file.
+#[cfg(windows)]
+fn as_private(file: &Path, old: &Descriptor) -> Result<bool> {
+    let now = Descriptor::of(file).and_then(|d| d.rights());
+    let old = old.rights();
+    Ok(!now
+        .context("cannot read the access rights")?
+        .wider_than(&old.context("cannot read the access rights")?))
+}
+
+/// For drives that do not let `ReplaceFileW` carry over the access rights.
+#[cfg(windows)]
+fn swap_by_renaming(
+    new: &Path,
+    path: &Path,
+    backup: Option<&Path>,
+    rights: Option<&Descriptor>,
+) -> Result<()> {
+    if let Some(rights) = rights {
+        if !as_private(new, rights)? {
+            rights
+                .give(new)
+                .context("cannot keep who can open the file")?;
+            if !as_private(new, rights)? {
+                bail!("cannot keep who can open the file: the drive ignores access rights");
+            }
+        }
     }
-    Err(e)
+    let Some(backup) = backup else {
+        return patiently("rename working copy", || fs::rename(new, path));
+    };
+    patiently("rename original", || fs::rename(path, backup))?;
+    let done = patiently("rename working copy", || fs::rename(new, path));
+    if done.is_err() {
+        patiently("restore original", || fs::rename(backup, path))
+            .with_context(|| format!("the original is now {}", backup.display()))?;
+    }
+    done
+}
+
+/// Puts the finished copy in the place of the original. The first original is kept for good.
+/// Returns what the drive did not keep.
+#[cfg(windows)]
+fn install(new: Temp, path: &Path, old: &Original) -> Result<Vec<String>> {
+    let kept = backup_path(path)?;
+    let backup = (!kept.exists()).then_some(kept.as_path());
+    let rights = match Descriptor::of(path) {
+        // The drive has no access rights.
+        Err(e) if unsupported(&e) => Ok(None),
+        found => found.map(Some),
+    };
+    if let Err(e) = patiently("replace original", || swap(&new.0, path, backup)) {
+        let gone = matches!(path.try_exists(), Ok(false));
+        if gone {
+            // `ReplaceFileW` can fail halfway. The finished copy is complete, so it goes on.
+            if patiently("replace original", || fs::rename(&new.0, path)).is_err() {
+                let copy = new.0.clone();
+                std::mem::forget(new); // possibly the only file left
+                bail!("{e:#}; the finished file is {}", copy.display());
+            }
+        } else if e.downcast_ref::<io::Error>().is_some_and(in_use) {
+            return Err(e);
+        } else {
+            rights
+                .as_ref()
+                .map_err(|e| anyhow!("cannot read who can open the file: {e}"))
+                .and_then(|rights| swap_by_renaming(&new.0, path, backup, rights.as_ref()))
+                .with_context(|| format!("{e:#}"))?;
+        }
+    }
+    let mut lost = Vec::new();
+    if let Ok(Some(rights)) = rights {
+        if as_private(path, &rights).is_ok_and(|private| !private) {
+            lost.push("other people may now be able to open the file".into());
+        }
+    }
+    lost.extend(attrs::restore_marks(&old.meta, path));
+    Ok(lost)
+}
+
+/// The file as it was before.
+struct Original {
+    content: Vec<u8>,
+    #[cfg_attr(not(any(unix, windows)), allow(dead_code))]
+    meta: fs::Metadata,
+    dates: Dates,
 }
 
 /// `edit` changes the copy and must return an error unless the copy is good.
-/// Returns whether the file has kept its dates.
-pub fn replace(path: &Path, edit: impl FnOnce(&Path) -> Result<()>) -> Result<bool> {
+/// Returns what the drive did not keep, although the file was saved.
+pub fn replace(path: &Path, edit: impl FnOnce(&Path) -> Result<()>) -> Result<Vec<String>> {
     let dates = Dates::of(&fs::metadata(path)?)?;
-    replace_dated(path, &dates, edit)
+    replace_dated(path, dates, edit)
 }
 
 fn replace_dated(
     path: &Path,
-    dates: &Dates,
+    dates: Dates,
     edit: impl FnOnce(&Path) -> Result<()>,
-) -> Result<bool> {
+) -> Result<Vec<String>> {
     if fs::symlink_metadata(path)?.is_symlink() {
         bail!("{} is a link; use the real file", path.display());
     }
     let meta = fs::metadata(path)?;
-    let before = patiently("read original", || fs::read(path))?;
-    let tmp = temp(path, "new")?;
-    patiently("create working copy", || fs::copy(path, &tmp.0))?;
-    if patiently("check working copy", || fs::read(&tmp.0))? != before {
-        bail!("working copy differs from the original");
+    if cfg!(windows) && meta.permissions().readonly() {
+        bail!("the file is write-protected");
     }
+    let content = patiently("read original", || fs::read(path))?;
+    let old = Original {
+        content,
+        meta,
+        dates,
+    };
+    let tmp = temp(path, "new")?;
+    copy(path, &old.content, &tmp.0)?;
     // ExifTool does not wait by itself.
     patiently("open working copy", || {
         OpenOptions::new().write(true).open(&tmp.0)
     })?;
     edit(&tmp.0)?;
     let after = patiently("read working copy", || fs::read(&tmp.0))?;
-    attrs::carry_over(path, &meta, &tmp.0)?;
     flush(&tmp.0)?;
-    let _ = dates.set(&tmp.0); // checked once the file is in its place
-    if patiently("read original again", || fs::read(path))? != before {
+    let _ = old.dates.set(&tmp.0); // checked once the file is in its place
+    if patiently("read original again", || fs::read(path))? != old.content {
         bail!("file was changed by another program; nothing written");
     }
-    let new_backup = back_up(path, &meta, dates, &before)?;
-    if let Err(e) = install(tmp, path) {
-        // Nothing was written, so a backup made just now is only a stray copy.
-        if new_backup && fs::read(path).is_ok_and(|now| now == before) {
-            let _ = fs::remove_file(backup_path(path)?);
-        }
-        return Err(e);
-    }
-    flush_folder(path)?;
-    if patiently("saved, but not checked", || fs::read(path))? != after {
-        bail!(
+    let mut lost = install(tmp, path, &old)?;
+    match patiently("read again", || fs::read(path)) {
+        Ok(now) if now == after => {}
+        Ok(_) => bail!(
             "read-back differs; restore from {}",
             backup_path(path)?.display()
-        );
+        ),
+        Err(e) => lost.push(format!("the saved file could not be checked ({e:#})")),
     }
-    Ok(dates.give(path))
+    if !old.dates.give(path) {
+        lost.push("the drive did not keep the file date".into());
+    }
+    Ok(lost)
 }
 
 /// Creates a file that does not exist yet, complete or not at all.
@@ -226,7 +337,8 @@ pub fn create(path: &Path, make: impl FnOnce(&Path) -> Result<()>) -> Result<()>
         bail!("{} appeared meanwhile; nothing written", path.display());
     }
     patiently("create file", || fs::rename(&tmp.0, path))?;
-    flush_folder(path)
+    flush_folder(path);
+    Ok(())
 }
 
 /// Other programs, and ExifTool itself, open files in ways that stop everyone else on Windows.
@@ -288,10 +400,91 @@ mod tests {
             accessed: never,
             created: never,
         };
-        let kept = replace_dated(&f, &dates, |copy| Ok(fs::write(copy, "new")?));
-        assert!(!kept.unwrap());
+        let kept = replace_dated(&f, dates, |copy| Ok(fs::write(copy, "new")?));
+        assert_eq!(kept.unwrap(), ["the drive did not keep the file date"]);
         assert_eq!(fs::read(&f).unwrap(), b"new");
         assert_eq!(files(&f), ["a.jpg", "a.jpg_original"]);
+    }
+
+    fn run(program: &str, args: &[&str]) -> bool {
+        let out = std::process::Command::new(program).args(args).output();
+        out.is_ok_and(|out| out.status.success())
+    }
+
+    /// Servers and backup programs clear the mark "archive", and writing sets it again.
+    #[test]
+    fn ignores_the_archive_mark_but_keeps_hidden() {
+        use std::os::windows::fs::MetadataExt;
+        let f = photo("marks");
+        assert!(run("attrib", &["-a", "+h", f.to_str().unwrap()]));
+        assert_eq!(save(&f, |_| ()), Ok(()));
+        assert_eq!(fs::read(&f).unwrap(), b"new");
+        assert_eq!(fs::metadata(&f).unwrap().file_attributes() & 2, 2);
+    }
+
+    #[test]
+    fn leaves_a_write_protected_photo_alone() {
+        let f = photo("protected");
+        let name = f.to_str().unwrap();
+        if !run("attrib", &["+r", name]) || !fs::metadata(&f).unwrap().permissions().readonly() {
+            return; // some file servers have no such mark
+        }
+        let error = save(&f, |_| ()).unwrap_err();
+        assert!(run("attrib", &["-r", name]));
+        assert!(error.contains("write-protected"), "{error}");
+        assert_eq!(fs::read(&f).unwrap(), b"old");
+        assert_eq!(files(&f), ["a.jpg"]);
+    }
+
+    /// A share like those of many network drives: files can be changed, but not who may open them.
+    #[test]
+    fn saves_where_access_rights_cannot_be_changed() {
+        let f = photo("share");
+        let secret = f.with_file_name("b.jpg");
+        fs::write(&secret, "old").unwrap();
+        let user = std::env::var("USERNAME").unwrap();
+        let name = format!("geosetter-{}", std::process::id());
+        let folder = f.parent().unwrap().to_str().unwrap().to_owned();
+        let path = format!("{name}={folder}");
+        if !run("net", &["share", &path, &format!("/grant:{user},CHANGE")]) {
+            eprintln!("skipped: cannot share {folder}");
+            return;
+        }
+        let shared = PathBuf::from(format!(r"\\localhost\{name}"));
+        let normal = save(&shared.join("a.jpg"), |_| ());
+        // Only this user, while new files in the folder are open to everyone.
+        let everyone = "*S-1-1-0:(OI)(CI)R";
+        let only = format!("{user}:F");
+        let closed = ["/inheritance:r", "/grant:r", &only];
+        assert!(run(
+            "icacls",
+            &[&[secret.to_str().unwrap()][..], &closed].concat()
+        ));
+        assert!(run("icacls", &[&folder, "/grant", everyone]));
+        let private = save(&shared.join("b.jpg"), |_| ());
+        assert!(run("net", &["share", &name, "/delete", "/y"]));
+        assert_eq!(normal, Ok(()));
+        assert_eq!(fs::read(&f).unwrap(), b"new");
+        let error = private.unwrap_err();
+        assert!(error.contains("who can open the file"), "{error}");
+        assert_eq!(fs::read(&secret).unwrap(), b"old");
+        assert_eq!(files(&f), ["a.jpg", "a.jpg_original", "b.jpg"]);
+    }
+
+    #[test]
+    fn keeps_a_private_photo_and_its_backup_private() {
+        let f = photo("private");
+        let folder = f.parent().unwrap().to_str().unwrap().to_owned();
+        let only = format!("{}:F", std::env::var("USERNAME").unwrap());
+        let closed = [f.to_str().unwrap(), "/inheritance:r", "/grant:r", &only];
+        if !run("icacls", &closed) || !run("icacls", &[&folder, "/grant", "*S-1-1-0:(OI)(CI)R"]) {
+            return; // no access rights here
+        }
+        let before = Descriptor::of(&f).unwrap();
+        assert_eq!(save(&f, |_| ()), Ok(()));
+        for file in [&f, &backup_path(&f).unwrap()] {
+            assert!(as_private(file, &before).unwrap());
+        }
     }
 
     /// Through the file sharing of Windows, which administrators can reach on their own computer.
@@ -299,6 +492,9 @@ mod tests {
     fn keeps_dates_on_a_network_drive() {
         let f = photo("network");
         let local = f.to_str().unwrap().to_owned();
+        if local.starts_with(r"\\") {
+            return; // all tests run on a network drive
+        }
         let shared = PathBuf::from(format!(r"\\localhost\{}$\{}", &local[..1], &local[3..]));
         if !shared.exists() {
             eprintln!("skipped: this account cannot reach {}", shared.display());
@@ -306,7 +502,8 @@ mod tests {
         }
         let before = fs::metadata(&shared).unwrap();
         std::thread::sleep(Duration::from_secs(3)); // more than what counts as rounding
-        assert!(replace(&shared, |copy| Ok(fs::write(copy, "new")?)).unwrap());
+        let lost = replace(&shared, |copy| Ok(fs::write(copy, "new")?)).unwrap();
+        assert_eq!(lost, [""; 0]);
         for file in [shared.clone(), backup_path(&shared).unwrap()] {
             let now = fs::metadata(file).unwrap();
             assert_eq!(now.modified().unwrap(), before.modified().unwrap());

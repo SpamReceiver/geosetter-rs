@@ -1,0 +1,88 @@
+name: Network drives
+
+# Saves photos on file servers that refuse or change some of what a local disk keeps.
+on:
+  pull_request:
+    paths: [crates/core/**, Cargo.lock, .github/workflows/network-drives.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: network-drives-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # A disk without access rights and with coarse dates, shared by Windows.
+  fat:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal; rustup default stable
+      - run: choco install exiftool -y --no-progress
+      - name: Test on a shared FAT32 disk
+        shell: pwsh
+        run: |
+          cargo test -p geosetter-core --locked --no-run
+          @"
+          create vdisk file="$env:RUNNER_TEMP\fat.vhd" maximum=200 type=expandable
+          attach vdisk
+          create partition primary
+          format fs=fat32 quick
+          assign letter=R
+          "@ | Set-Content disk.txt
+          diskpart /s disk.txt
+          if ($LASTEXITCODE) { throw "no disk" }
+          New-SmbShare fat R:\ -FullAccess "$env:USERDOMAIN\$env:USERNAME" | Out-Null
+          New-Item -ItemType Directory \\localhost\fat\tmp | Out-Null
+          $env:TMP = $env:TEMP = "\\localhost\fat\tmp"
+          cargo test -p geosetter-core --locked
+
+  # Samba, which most network drives for the home use, seen from Linux.
+  samba-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Test on a Samba share
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libimage-exiftool-perl samba cifs-utils "linux-modules-extra-$(uname -r)"
+          sudo bash .github/samba.sh 445 "$USER"
+          sudo mkdir /mnt/nas
+          sudo mount -t cifs //127.0.0.1/nas /mnt/nas -o "username=$USER,password=test,uid=$(id -u),gid=$(id -g)"
+          mkdir /mnt/nas/tmp
+          TMPDIR=/mnt/nas/tmp cargo test -p geosetter-core --locked
+
+  # The same seen from Windows. Port 445 belongs to Windows itself there.
+  samba-windows:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal; rustup default stable
+      - run: choco install exiftool -y --no-progress
+      - name: Start Samba
+        shell: pwsh
+        run: |
+          curl.exe -sSfLo root.tar.gz https://cloud-images.ubuntu.com/wsl/releases/24.04/current/ubuntu-noble-wsl-amd64-wsl.rootfs.tar.gz
+          wsl --import nas C:\nas root.tar.gz --version 1
+          if ($LASTEXITCODE) { throw "no Linux" }
+          wsl -d nas -u root -- bash -c "apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y samba"
+          wsl -d nas -u root -- bash .github/samba.sh 4450 nas
+          New-SmbMapping -LocalPath N: -RemotePath \\127.0.0.1\nas -UserName nas -Password test -TcpPort 4450
+          New-Item -ItemType Directory N:\tmp
+      - name: Test on the Samba share
+        shell: pwsh
+        run: |
+          $env:TMP = $env:TEMP = "N:\tmp"
+          cargo test -p geosetter-core --locked

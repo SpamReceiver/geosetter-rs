@@ -40,7 +40,7 @@ fn files(photo: &Path) -> Vec<String> {
 
 fn write(photo: &Path) {
     let done = write_position("exiftool", photo, &P, Some("+02:00")).unwrap();
-    assert!(done.dates_kept);
+    assert_eq!(done.lost, [""; 0]);
 }
 
 #[test]

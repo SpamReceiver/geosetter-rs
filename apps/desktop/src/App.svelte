@@ -365,11 +365,13 @@
     return parts.length ? ` The location is still in: ${parts.join(', ')}.` : '';
   }
 
-  /** Says which files have a new file date, because the drive did not keep the old one. */
-  function redated(paths: string[]) {
-    if (!paths.length) return '';
-    const which = paths.length === 1 ? paths[0].split(/[\\/]/).at(-1) : `${paths.length} photos`;
-    return ` The drive did not keep the file date of ${which}. The photo data is complete.`;
+  /** Says what the drive did not keep of the saved files, such as their date. */
+  function losses(saved: { path: string; lost: string[] }[]) {
+    const files = new globalThis.Map<string, string[]>();
+    for (const { path, lost } of saved) {
+      for (const what of lost) files.set(what, [...(files.get(what) ?? []), path.split(/[\\/]/).at(-1)!]);
+    }
+    return [...files].map(([what, names]) => ` Note for ${names.length === 1 ? names[0] : `${names.length} photos`}: ${what}.`).join('');
   }
 
   async function write() {
@@ -401,7 +403,7 @@
       message = failed.length
         ? `${done.size} saved, ${failed.length} not saved: ${failed.map((f) => `${f.path}: ${f.error}`).join('; ')}`
         : `${done.size} saved.`;
-      message += redated(results.filter((r) => r.redated).map((r) => r.path));
+      message += losses(results);
       message += remains(results.flatMap((r) => r.left));
     } catch (e) {
       message = String(e);
