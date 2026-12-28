@@ -421,9 +421,12 @@ mod tests {
         use std::os::windows::fs::MetadataExt;
         let f = photo("marks");
         assert!(run("attrib", &["-a", "+h", f.to_str().unwrap()]));
+        // Some file servers cannot hide files.
+        let hidden = || fs::metadata(&f).unwrap().file_attributes() & 2;
+        let before = hidden();
         assert_eq!(save(&f, |_| ()), Ok(()));
         assert_eq!(fs::read(&f).unwrap(), b"new");
-        assert_eq!(fs::metadata(&f).unwrap().file_attributes() & 2, 2);
+        assert_eq!(hidden(), before);
     }
 
     #[test]

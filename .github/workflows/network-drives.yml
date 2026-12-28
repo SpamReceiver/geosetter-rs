@@ -40,7 +40,7 @@ jobs:
           New-SmbShare fat R:\ -FullAccess "$env:USERDOMAIN\$env:USERNAME" | Out-Null
           New-Item -ItemType Directory \\localhost\fat\tmp | Out-Null
           $env:TMP = $env:TEMP = "\\localhost\fat\tmp"
-          cargo test -p geosetter-core --locked -- --nocapture
+          cargo test -p geosetter-core --locked --no-fail-fast -- --nocapture
 
   # Samba, which most network drives for the home use, seen from Linux.
   samba-linux:
@@ -87,4 +87,4 @@ jobs:
           New-SmbMapping -LocalPath N: -RemotePath \\127.0.0.1\nas -UserName nas -Password test -TcpPort 4450
           New-Item -ItemType Directory N:\tmp
           $env:TMP = $env:TEMP = "N:\tmp"
-          cargo test -p geosetter-core --locked -- --nocapture
+          cargo test -p geosetter-core --locked --no-fail-fast -- --nocapture
