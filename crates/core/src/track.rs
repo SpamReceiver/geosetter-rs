@@ -36,7 +36,58 @@ fn point(time: &str, lat: f64, lon: f64, ele: Option<f64>) -> Result<Point> {
     })
 }
 
-pub fn load(path: &Path, csv: &CsvColumns) -> Result<Vec<Point>> {
+impl CsvColumns {
+    /// Recognises the delimiter and common English and German column names.
+    pub fn detect(text: &str) -> Result<Self> {
+        let header = text.lines().next().unwrap_or("");
+        let delimiter = b",;\t"
+            .iter()
+            .copied()
+            .max_by_key(|d| header.bytes().filter(|b| b == d).count())
+            .unwrap_or(b',');
+        let mut reader = csv::ReaderBuilder::new()
+            .delimiter(delimiter)
+            .has_headers(false)
+            .from_reader(header.as_bytes());
+        let names = reader.records().next().transpose()?.unwrap_or_default();
+        let find = |known: &[&str]| {
+            names
+                .iter()
+                .map(str::trim)
+                .find(|n| known.contains(&n.to_lowercase().as_str()))
+                .map(str::to_owned)
+        };
+        let need = |what: &str, known: &[&str]| {
+            find(known).with_context(|| {
+                format!(
+                    "no {what} column found; expected one of: {}",
+                    known.join(", ")
+                )
+            })
+        };
+        Ok(Self {
+            time: need("time", &["time", "timestamp", "datetime", "utc", "zeit"])?,
+            lat: need("latitude", &["lat", "latitude", "breite", "breitengrad"])?,
+            lon: need(
+                "longitude",
+                &[
+                    "lon",
+                    "lng",
+                    "long",
+                    "longitude",
+                    "laenge",
+                    "länge",
+                    "längengrad",
+                ],
+            )?,
+            ele: find(&["ele", "elevation", "alt", "altitude", "hoehe", "höhe"]),
+            delimiter,
+        })
+    }
+}
+
+/// Without `csv`, the columns of a CSV file are detected from its header.
+pub fn load(path: &Path, csv: Option<&CsvColumns>) -> Result<Vec<Point>> {
     let text = std::fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?;
     let text = text.trim_start_matches('\u{feff}');
     let ext = path
@@ -48,7 +99,10 @@ pub fn load(path: &Path, csv: &CsvColumns) -> Result<Vec<Point>> {
         "gpx" => gpx(text)?,
         "kml" => kml(text)?,
         "json" | "geojson" => geojson(text)?,
-        "csv" => from_csv(text, csv)?,
+        "csv" => match csv {
+            Some(cols) => from_csv(text, cols)?,
+            None => from_csv(text, &CsvColumns::detect(text)?)?,
+        },
         _ => bail!("unsupported track format: {ext:?}"),
     };
     points.sort_by_key(|p| p.time);
@@ -207,6 +261,54 @@ pub fn locate(points: &[Point], time: i64, max_gap: i64) -> Option<Point> {
     })
 }
 
+/// When the track passed a place, and how many metres away.
+///
+/// If it came by more than once, the pass closest in time to `near` counts.
+/// Gaps longer than `max_gap` are not bridged, as in `locate`.
+pub fn time_at(
+    points: &[Point],
+    (lat, lon): (f64, f64),
+    near: i64,
+    max_gap: i64,
+) -> Option<(i64, f64)> {
+    const METRES_PER_DEGREE: f64 = 111_195.0;
+    /// Passes this much farther away than the closest one still count.
+    const SAME_PLACE: f64 = 25.0;
+    // Flat map around the place; exact enough where the distance is small.
+    let flat = |p: &Point| {
+        let east = (p.lon - lon + 540.0).rem_euclid(360.0) - 180.0;
+        (
+            east * lat.to_radians().cos() * METRES_PER_DEGREE,
+            (p.lat - lat) * METRES_PER_DEGREE,
+        )
+    };
+    let singles = points.iter().map(|p| {
+        let (x, y) = flat(p);
+        (p.time, x.hypot(y))
+    });
+    let legs = points
+        .windows(2)
+        .filter(|w| w[1].time - w[0].time <= max_gap)
+        .map(|w| {
+            let ((ax, ay), (bx, by)) = (flat(&w[0]), flat(&w[1]));
+            let (dx, dy) = (bx - ax, by - ay);
+            let length = dx * dx + dy * dy;
+            let f = if length > 0.0 {
+                (-(ax * dx + ay * dy) / length).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let time = w[0].time + ((w[1].time - w[0].time) as f64 * f).round() as i64;
+            (time, (ax + dx * f).hypot(ay + dy * f))
+        });
+    let passes: Vec<_> = singles.chain(legs).collect();
+    let closest = passes.iter().map(|p| p.1).min_by(f64::total_cmp)?;
+    passes
+        .into_iter()
+        .filter(|p| p.1 <= closest + SAME_PLACE)
+        .min_by_key(|p| (p.0 - near).abs())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -227,6 +329,32 @@ mod tests {
         assert_eq!((mid.lat, mid.lon.abs()), (15.0, 180.0));
         assert!(locate(&t, 5, 5).is_none());
         assert!(locate(&t, 11, 60).is_none());
+    }
+
+    #[test]
+    fn finds_the_pass_closest_in_time() {
+        // Out and back along the same road.
+        let t = [p(0, 50.0, 10.0), p(100, 50.0, 10.1), p(200, 50.0, 10.0)];
+        let place = (50.0, 10.05);
+        let (time, metres) = time_at(&t, place, 0, 300).unwrap();
+        assert!((time - 50).abs() <= 1 && metres < 1.0, "{time} {metres}");
+        let (time, _) = time_at(&t, place, 1000, 300).unwrap();
+        assert!((time - 150).abs() <= 1, "{time}");
+        // Not bridged: only the recorded points count.
+        let (_, metres) = time_at(&t, place, 0, 10).unwrap();
+        assert!(metres > 3000.0);
+        assert!(time_at(&[], place, 0, 300).is_none());
+    }
+
+    #[test]
+    fn detects_csv_columns() {
+        let text = "Zeit;Breite;Länge;Höhe\n2026-05-01T10:00:00Z;1,5;2,5;300\n";
+        let points = from_csv(text, &CsvColumns::detect(text).unwrap()).unwrap();
+        assert_eq!(
+            (points[0].lat, points[0].lon, points[0].ele),
+            (1.5, 2.5, Some(300.0))
+        );
+        assert!(CsvColumns::detect("a,b,c\n").is_err());
     }
 
     #[test]

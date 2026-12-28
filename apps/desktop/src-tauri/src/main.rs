@@ -1,0 +1,316 @@
+// No console window next to the app on Windows.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use geosetter_core::{
+    exif,
+    track::{self, Point},
+};
+use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+use tauri::State;
+
+const EXTENSIONS: [&str; 12] = [
+    "jpg", "jpeg", "tif", "tiff", "dng", "cr2", "cr3", "nef", "arw", "orf", "rw2", "raf",
+];
+
+/// The copy that the Windows installer puts next to the app, otherwise the one on the `PATH`.
+fn exiftool() -> &'static str {
+    static TOOL: OnceLock<String> = OnceLock::new();
+    TOOL.get_or_init(|| {
+        std::env::current_exe()
+            .ok()
+            .map(|app| app.with_file_name("exiftool").join("exiftool.exe"))
+            .filter(|tool| tool.is_file())
+            .and_then(|tool| tool.to_str().map(str::to_owned))
+            .unwrap_or_else(|| "exiftool".into())
+    })
+}
+
+/// The photos of the open folder. The window can only touch these.
+#[derive(Default)]
+struct Opened(Mutex<HashSet<PathBuf>>);
+
+/// The points of the track files opened last, sorted by time.
+#[derive(Default)]
+struct Track(Mutex<Vec<Point>>);
+
+#[derive(Serialize)]
+struct Photo {
+    path: PathBuf,
+    name: String,
+    taken: Option<String>,
+    offset: Option<String>,
+    position: Option<(f64, f64)>,
+    ele: Option<f64>,
+    error: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Change {
+    path: PathBuf,
+    lat: f64,
+    lon: f64,
+    ele: Option<f64>,
+}
+
+/// A photo to look up on the track.
+#[derive(Deserialize)]
+struct Shot {
+    path: PathBuf,
+    taken: Option<String>,
+    /// The photo's own offset, or else the zone chosen by the user.
+    zone: Option<String>,
+}
+
+#[derive(Serialize)]
+struct Match {
+    path: PathBuf,
+    /// Corrected capture time in Unix seconds; `None` if it is unknown.
+    time: Option<i64>,
+    position: Option<(f64, f64)>,
+    ele: Option<f64>,
+}
+
+#[derive(Serialize)]
+struct Pass {
+    time: i64,
+    metres: f64,
+}
+
+#[derive(Serialize)]
+struct Saved {
+    path: PathBuf,
+    error: Option<String>,
+}
+
+fn is_photo(path: &Path) -> bool {
+    let hidden = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.starts_with('.'));
+    let known = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| EXTENSIONS.iter().any(|x| x.eq_ignore_ascii_case(e)));
+    !hidden && known && path.is_file()
+}
+
+fn list(folder: &Path) -> std::io::Result<Vec<PathBuf>> {
+    let mut paths = Vec::new();
+    for entry in std::fs::read_dir(folder)? {
+        let path = entry?.path();
+        if is_photo(&path) {
+            paths.push(path);
+        }
+    }
+    paths.sort();
+    Ok(paths)
+}
+
+fn read(path: PathBuf) -> Photo {
+    let name = path
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
+    match exif::read_info(exiftool(), &path) {
+        Ok(i) => Photo {
+            path,
+            name,
+            taken: i.taken,
+            offset: i.offset,
+            position: i.position,
+            ele: i.ele,
+            error: None,
+        },
+        Err(e) => Photo {
+            path,
+            name,
+            taken: None,
+            offset: None,
+            position: None,
+            ele: None,
+            error: Some(format!("{e:#}")),
+        },
+    }
+}
+
+fn known(opened: &State<Opened>, path: &Path) -> Result<(), String> {
+    if opened.0.lock().map_err(|e| e.to_string())?.contains(path) {
+        Ok(())
+    } else {
+        Err("not a photo of the open folder".into())
+    }
+}
+
+#[tauri::command(async)]
+fn open_folder(folder: PathBuf, opened: State<Opened>) -> Result<Vec<Photo>, String> {
+    let paths = list(&folder).map_err(|e| format!("cannot read the folder: {e}"))?;
+    let photos: Vec<Photo> = paths.into_iter().map(read).collect();
+    // A missing ExifTool fails for every file; say so once.
+    if let Some(e) = photos.first().and_then(|p| p.error.as_ref()) {
+        if e.starts_with("cannot start") {
+            return Err(format!("{e}. Install ExifTool and try again."));
+        }
+    }
+    *opened.0.lock().map_err(|e| e.to_string())? = photos.iter().map(|p| p.path.clone()).collect();
+    Ok(photos)
+}
+
+#[tauri::command(async)]
+fn thumbnail(path: PathBuf, opened: State<Opened>) -> Result<Option<String>, String> {
+    known(&opened, &path)?;
+    exif::thumbnail(exiftool(), &path).map_err(|e| format!("{e:#}"))
+}
+
+fn write(change: &Change) -> Result<(), String> {
+    if !(-90.0..=90.0).contains(&change.lat) || !(-180.0..=180.0).contains(&change.lon) {
+        return Err("coordinate out of range".into());
+    }
+    let point = Point {
+        time: 0, // not written
+        lat: change.lat,
+        lon: change.lon,
+        ele: change.ele,
+    };
+    exif::write_position(exiftool(), &change.path, &point, None).map_err(|e| format!("{e:#}"))?;
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn save(changes: Vec<Change>, opened: State<Opened>) -> Vec<Saved> {
+    changes
+        .into_iter()
+        .map(|c| Saved {
+            error: known(&opened, &c.path).and_then(|()| write(&c)).err(),
+            path: c.path,
+        })
+        .collect()
+}
+
+/// Time, latitude, longitude and altitude of a track point.
+type Row = (i64, f64, f64, Option<f64>);
+
+#[tauri::command(async)]
+fn load_track(paths: Vec<PathBuf>, track: State<Track>) -> Result<Vec<Row>, String> {
+    let mut points = Vec::new();
+    for path in &paths {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let loaded = track::load(path, None).map_err(|e| format!("{name}: {e:#}"))?;
+        if loaded.is_empty() {
+            return Err(format!("{name}: no points with a time"));
+        }
+        points.extend(loaded);
+    }
+    points.sort_by_key(|p| p.time);
+    let out = points
+        .iter()
+        .map(|p| (p.time, p.lat, p.lon, p.ele))
+        .collect();
+    *track.0.lock().map_err(|e| e.to_string())? = points;
+    Ok(out)
+}
+
+fn find(shot: Shot, points: &[Point], correction: i64, max_gap: i64) -> Match {
+    let time = shot
+        .taken
+        .zip(shot.zone)
+        .and_then(|(taken, zone)| exif::instant(&taken, &zone).ok())
+        .map(|t| t + correction);
+    let at = time.and_then(|t| track::locate(points, t, max_gap));
+    Match {
+        path: shot.path,
+        time,
+        position: at.map(|p| (p.lat, p.lon)),
+        ele: at.and_then(|p| p.ele),
+    }
+}
+
+/// `correction` is the number of seconds that the camera clock was slow.
+#[tauri::command(async)]
+fn match_track(
+    shots: Vec<Shot>,
+    correction: i64,
+    max_gap: i64,
+    track: State<Track>,
+) -> Result<Vec<Match>, String> {
+    let points = track.0.lock().map_err(|e| e.to_string())?;
+    Ok(shots
+        .into_iter()
+        .map(|s| find(s, &points, correction, max_gap))
+        .collect())
+}
+
+/// When the track passed a place, preferring the pass closest to `near`.
+#[tauri::command(async)]
+fn track_time_at(
+    at: (f64, f64),
+    near: i64,
+    max_gap: i64,
+    track: State<Track>,
+) -> Result<Option<Pass>, String> {
+    let points = track.0.lock().map_err(|e| e.to_string())?;
+    Ok(track::time_at(&points, at, near, max_gap).map(|(time, metres)| Pass { time, metres }))
+}
+
+fn main() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .manage(Opened::default())
+        .manage(Track::default())
+        .invoke_handler(tauri::generate_handler![
+            open_folder,
+            thumbnail,
+            save,
+            load_track,
+            match_track,
+            track_time_at
+        ])
+        .run(tauri::generate_context!())
+        .expect("cannot start the window");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn corrects_the_camera_clock() {
+        let start = exif::instant("2026:05:01 10:00:00", "Z").unwrap();
+        let points = [(0, 1.0), (100, 2.0)].map(|(s, lat)| Point {
+            time: start + s,
+            lat,
+            lon: 0.0,
+            ele: None,
+        });
+        let at = |taken: Option<&str>, zone: Option<&str>, correction| {
+            let shot = Shot {
+                path: "a.jpg".into(),
+                taken: taken.map(Into::into),
+                zone: zone.map(Into::into),
+            };
+            let m = find(shot, &points, correction, 300);
+            (m.time.map(|t| t - start), m.position)
+        };
+        // The camera showed 12:00:40, but was ten seconds slow.
+        let taken = Some("2026:05:01 12:00:40");
+        assert_eq!(at(taken, Some("+02:00"), 10), (Some(50), Some((1.5, 0.0))));
+        assert_eq!(at(taken, Some("+01:00"), 0), (Some(3640), None));
+        // An unknown time zone is never taken for UTC.
+        assert_eq!(at(taken, None, 0), (None, None));
+        assert_eq!(at(None, Some("Z"), 0), (None, None));
+    }
+
+    #[test]
+    fn lists_only_photos() {
+        let dir = std::env::temp_dir().join(format!("geosetter-list-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("folder.jpg")).unwrap();
+        for name in ["b.NEF", "a.jpg", "a.jpg_original", ".hidden.jpg", "a.xmp"] {
+            std::fs::write(dir.join(name), "").unwrap();
+        }
+        assert_eq!(list(&dir).unwrap(), [dir.join("a.jpg"), dir.join("b.NEF")]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}

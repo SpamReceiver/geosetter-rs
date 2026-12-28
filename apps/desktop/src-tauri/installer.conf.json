@@ -1,0 +1,9 @@
+{
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "publisher": "geosetter-rs contributors",
+    "shortDescription": "Place photos on a map",
+    "resources": { "exiftool/": "exiftool/", "../../../LICENSE": "LICENSE" }
+  }
+}
