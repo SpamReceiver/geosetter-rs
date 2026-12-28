@@ -54,7 +54,8 @@ jobs:
       - name: Test on a Samba share
         run: |
           sudo apt-get update
-          sudo apt-get install -y libimage-exiftool-perl samba cifs-utils "linux-modules-extra-$(uname -r)"
+          sudo apt-get install -y libimage-exiftool-perl samba cifs-utils
+          sudo modprobe cifs
           sudo bash .github/samba.sh 445 "$USER"
           sudo mkdir /mnt/nas
           sudo mount -t cifs //127.0.0.1/nas /mnt/nas -o "username=$USER,password=test,uid=$(id -u),gid=$(id -g)"
@@ -78,7 +79,9 @@ jobs:
           wsl --import nas C:\nas root.tar.gz --version 1
           if ($LASTEXITCODE) { throw "no Linux" }
           wsl -d nas -u root -- bash -c "apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y samba"
-          wsl -d nas -u root -- bash .github/samba.sh 4450 nas
+          # In the foreground, because Linux ends together with its last window.
+          Start-Process wsl "-d nas -u root -- bash .github/samba.sh 4450 nas -F --debug-stdout" -NoNewWindow
+          for ($i = 0; -not (Test-NetConnection 127.0.0.1 -Port 4450 -InformationLevel Quiet) -and $i -lt 30; $i++) { Start-Sleep 1 }
           New-SmbMapping -LocalPath N: -RemotePath \\127.0.0.1\nas -UserName nas -Password test -TcpPort 4450
           New-Item -ItemType Directory N:\tmp
       - name: Test on the Samba share

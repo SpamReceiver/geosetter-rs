@@ -1,7 +1,8 @@
 #!/bin/bash
-# Starts a Samba server like that of a simple network drive: samba.sh PORT USER
+# Starts a Samba server like that of a simple network drive: samba.sh PORT USER [SMBD OPTIONS]
 set -euo pipefail
 port=$1 user=$2
+shift 2
 id "$user" >/dev/null 2>&1 || useradd -M "$user"
 mkdir -p /srv/nas
 chown "$user" /srv/nas
@@ -23,4 +24,4 @@ cat > /etc/samba/smb.conf <<CONF
 CONF
 printf 'test\ntest\n' | smbpasswd -a -s "$user"
 systemctl stop smbd 2>/dev/null || true
-smbd -D
+smbd "${@:--D}"
