@@ -19,6 +19,8 @@ Requires Rust 1.89 or newer and [ExifTool](https://exiftool.org) (12.58 or newer
 
 Open a folder, click the map to set the red marker, select photos, choose **Assign** and then **Review and save**. Map tiles come from [OpenFreeMap](https://openfreemap.org) and need a network connection.
 
+**Preview** and **Metadata** show the last selected photo. Hide them, move them beside or below the map, swap them or drag their edges; **Fields** chooses the metadata. The layout is remembered. RAW and TIFF files show the JPEG that the camera embedded, if there is one.
+
 Needs Node 22 or newer, ExifTool on the `PATH` and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/). No installers yet.
 
     cd apps/desktop

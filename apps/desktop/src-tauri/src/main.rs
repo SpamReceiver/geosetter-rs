@@ -3,10 +3,10 @@
 
 use geosetter_core::{exif, track::Point};
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use tauri::State;
+use tauri::{ipc::Response, State};
 
 const EXIFTOOL: &str = "exiftool";
 const EXTENSIONS: [&str; 12] = [
@@ -119,6 +119,20 @@ fn thumbnail(path: PathBuf, opened: State<Opened>) -> Result<Option<String>, Str
     exif::thumbnail(EXIFTOOL, &path).map_err(|e| format!("{e:#}"))
 }
 
+/// The bytes of a JPEG; none if the photo has no preview.
+#[tauri::command(async)]
+fn preview(path: PathBuf, opened: State<Opened>) -> Result<Response, String> {
+    known(&opened, &path)?;
+    let jpeg = exif::preview(EXIFTOOL, &path).map_err(|e| format!("{e:#}"))?;
+    Ok(Response::new(jpeg.unwrap_or_default()))
+}
+
+#[tauri::command(async)]
+fn metadata(path: PathBuf, opened: State<Opened>) -> Result<BTreeMap<String, String>, String> {
+    known(&opened, &path)?;
+    exif::metadata(EXIFTOOL, &path).map_err(|e| format!("{e:#}"))
+}
+
 fn write(change: &Change) -> Result<(), String> {
     if !(-90.0..=90.0).contains(&change.lat) || !(-180.0..=180.0).contains(&change.lon) {
         return Err("coordinate out of range".into());
@@ -148,7 +162,13 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(Opened::default())
-        .invoke_handler(tauri::generate_handler![open_folder, thumbnail, save])
+        .invoke_handler(tauri::generate_handler![
+            open_folder,
+            thumbnail,
+            preview,
+            metadata,
+            save
+        ])
         .run(tauri::generate_context!())
         .expect("cannot start the window");
 }

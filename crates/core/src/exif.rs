@@ -1,12 +1,13 @@
 //! ExifTool access. Arguments go through stdin, never through a shell.
 use crate::{safe, track::Point};
 use anyhow::{bail, Context, Result};
-use serde_json::{Map, Value};
+use serde_json::{value::RawValue, Map, Value};
+use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-fn run(tool: &str, args: &[String]) -> Result<(String, String)> {
+fn run_bytes(tool: &str, args: &[String]) -> Result<(Vec<u8>, String)> {
     if args.iter().any(|a| a.contains(['\n', '\r'])) {
         bail!("line break in ExifTool argument");
     }
@@ -27,7 +28,12 @@ fn run(tool: &str, args: &[String]) -> Result<(String, String)> {
     if !out.status.success() {
         bail!("ExifTool: {messages}");
     }
-    Ok((String::from_utf8(out.stdout)?, messages))
+    Ok((out.stdout, messages))
+}
+
+fn run(tool: &str, args: &[String]) -> Result<(String, String)> {
+    let (out, messages) = run_bytes(tool, args)?;
+    Ok((String::from_utf8(out)?, messages))
 }
 
 /// Absolute paths cannot be mistaken for options or comments.
@@ -282,4 +288,131 @@ pub fn thumbnail(tool: &str, photo: &Path) -> Result<Option<String>> {
         .as_str()
         .and_then(|s| s.strip_prefix("base64:"))
         .map(str::to_owned))
+}
+
+/// Every tag of a photo by name, formatted for reading. Where a name occurs more than once,
+/// ExifTool picks the value. XMP of a sidecar replaces the photo's own.
+pub fn metadata(tool: &str, photo: &Path) -> Result<BTreeMap<String, String>> {
+    let read = |file: &Path, tags: &str| -> Result<BTreeMap<String, String>> {
+        let args = ["-j".to_owned(), tags.to_owned(), arg(file)?];
+        parse_tags(&run(tool, &args)?.0)
+    };
+    let mut out = read(photo, "-all")?;
+    let (file, sidecar) = target(photo);
+    if sidecar && file.exists() {
+        out.extend(read(&file, "-XMP:all")?);
+    }
+    Ok(out)
+}
+
+fn parse_tags(json: &str) -> Result<BTreeMap<String, String>> {
+    // Raw values, because a number such as 1.10 has to stay as ExifTool wrote it.
+    let files: Vec<BTreeMap<String, &RawValue>> = serde_json::from_str(json)?;
+    let tags = files.into_iter().next().context("no tags")?;
+    Ok(tags
+        .into_iter()
+        .filter(|(name, _)| name != "SourceFile")
+        .map(|(name, value)| (name, text(value)))
+        .filter(|(_, v)| !v.trim().is_empty() && !v.starts_with("(Binary data "))
+        .collect())
+}
+
+fn text(value: &RawValue) -> String {
+    let raw = value.get();
+    if let Ok(s) = serde_json::from_str::<String>(raw) {
+        s
+    } else if let Ok(list) = serde_json::from_str::<Vec<&RawValue>>(raw) {
+        list.into_iter().map(text).collect::<Vec<_>>().join(", ")
+    } else {
+        raw.to_owned()
+    }
+}
+
+/// A JPEG of the photo that is large enough to look at: the file itself or, for other
+/// formats, the best preview that the camera embedded.
+pub fn preview(tool: &str, photo: &Path) -> Result<Option<Vec<u8>>> {
+    let ext = photo.extension().and_then(|e| e.to_str()).unwrap_or("");
+    if ext.eq_ignore_ascii_case("jpg") || ext.eq_ignore_ascii_case("jpeg") {
+        return Ok(Some(std::fs::read(photo)?));
+    }
+    for tag in [
+        "-JpgFromRaw",
+        "-PreviewImage",
+        "-OtherImage",
+        "-ThumbnailImage",
+    ] {
+        let (jpeg, _) = run_bytes(tool, &["-b".to_owned(), tag.to_owned(), arg(photo)?])?;
+        if jpeg.starts_with(&[0xFF, 0xD8]) {
+            let v = read_json(tool, photo, &["-Orientation"])?;
+            return Ok(Some(orient(jpeg, v["Orientation"].as_u64())));
+        }
+    }
+    Ok(None)
+}
+
+/// Embedded previews often leave the orientation to the file around them. This adds it to a
+/// JPEG that has no Exif data of its own, so that every viewer turns it the right way up.
+fn orient(jpeg: Vec<u8>, orientation: Option<u64>) -> Vec<u8> {
+    let turn = match orientation {
+        Some(o @ 2..=8) => o as u8,
+        _ => return jpeg,
+    };
+    if has_exif(&jpeg) {
+        return jpeg;
+    }
+    let mut out = vec![0xFF, 0xD8, 0xFF, 0xE1, 0, 34];
+    out.extend(b"Exif\0\0MM\0*\0\0\0\x08"); // big-endian TIFF, directory at byte 8
+    out.extend([0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, turn, 0, 0]); // Orientation, one SHORT
+    out.extend([0, 0, 0, 0]); // no further directory
+    out.extend(&jpeg[2..]);
+    out
+}
+
+fn has_exif(jpeg: &[u8]) -> bool {
+    let mut at = 2;
+    // Walk the segments up to the start of the image data.
+    while let Some(&[0xFF, kind, high, low]) = jpeg.get(at..at + 4) {
+        if kind == 0xDA {
+            break;
+        }
+        if kind == 0xE1 && jpeg[at + 4..].starts_with(b"Exif\0") {
+            return true;
+        }
+        at += 2 + usize::from(u16::from_be_bytes([high, low]));
+    }
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keeps_metadata_values_as_written() {
+        let json = r#"[{"SourceFile": "a.jpg", "Software": 1.10, "Keywords": ["Meer", 2026],
+            "Title": "\"A\"", "Artist": " ", "ThumbnailImage": "(Binary data 9 bytes, use -b option to extract)"}]"#;
+        let tags = parse_tags(json).unwrap();
+        let tags: Vec<_> = tags.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        assert_eq!(
+            tags,
+            [
+                ("Keywords", "Meer, 2026"),
+                ("Software", "1.10"),
+                ("Title", "\"A\"")
+            ]
+        );
+    }
+
+    #[test]
+    fn adds_a_missing_orientation() {
+        let plain = vec![0xFF, 0xD8, 0xFF, 0xDB, 0, 3, 0, 0xFF, 0xDA, 0, 2];
+        assert_eq!(orient(plain.clone(), Some(1)), plain);
+        assert_eq!(orient(plain.clone(), None), plain);
+        let turned = orient(plain.clone(), Some(6));
+        assert!(has_exif(&turned));
+        assert_eq!(turned[38..], plain[2..]);
+        // One that is there already wins.
+        assert_eq!(orient(turned.clone(), Some(8)), turned);
+        assert!(!has_exif(&[0xFF, 0xD8, 0xFF]));
+    }
 }

@@ -1,5 +1,7 @@
 <script lang="ts">
   import { pickFolder, openFolder, save, type LatLon, type Photo } from './api';
+  import Areas from './Areas.svelte';
+  import { layout } from './layout.svelte';
   import Map from './Map.svelte';
   import Thumb from './Thumb.svelte';
 
@@ -18,6 +20,7 @@
   let busy = $state('');
   let message = $state('');
   let reviewing = $state(false);
+  let saves = $state(0);
   let map: Map;
   let dialog = $state<HTMLDialogElement>();
 
@@ -95,6 +98,7 @@
       );
       pending = Object.fromEntries(Object.entries(pending).filter(([path]) => !done.has(path)));
       past = [];
+      saves += 1;
       const failed = results.filter((r) => r.error);
       message = failed.length
         ? `${done.size} saved, ${failed.length} not saved: ${failed.map((f) => `${f.path}: ${f.error}`).join('; ')}`
@@ -110,6 +114,8 @@
 <div class="app" inert={!!busy}>
   <header>
     <h1 title={folder}>{folder ? folder.split(/[\\/]/).filter(Boolean).at(-1) : 'geosetter-rs'}</h1>
+    <button aria-pressed={layout.shown.preview} onclick={() => (layout.shown.preview = !layout.shown.preview)}>Preview</button>
+    <button aria-pressed={layout.shown.metadata} onclick={() => (layout.shown.metadata = !layout.shown.metadata)}>Metadata</button>
     <button onclick={choose}>Open folder</button>
   </header>
 
@@ -150,16 +156,11 @@
       <button onclick={() => map.fit()}>Zoom to all</button>
       <button disabled={!selected.length} onclick={() => map.fit(selected)}>Zoom to selection</button>
     </div>
-    <div class="canvas">
-      <Map bind:this={map} photos={shown} {selected} {marker} {showPhotos} onplace={(at) => place(at)} onpick={pick} />
-    </div>
-    {#if focused}
-      <dl>
-        <dt>File</dt><dd>{focused.name}</dd>
-        <dt>Taken</dt><dd>{focused.taken ?? 'Unknown'}</dd>
-        <dt>Position</dt><dd>{format(focused.at)}</dd>
-      </dl>
-    {/if}
+    <Areas photo={focused && { ...focused, ele: pending[focused.path]?.ele ?? focused.ele }} {saves}>
+      <div class="canvas">
+        <Map bind:this={map} photos={shown} {selected} {marker} {showPhotos} onplace={(at) => place(at)} onpick={pick} />
+      </div>
+    </Areas>
   </main>
 
   <footer>
@@ -208,9 +209,6 @@
   .toolbar { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 8px; background: var(--panel); }
   .gap { width: 12px; }
   .canvas { position: relative; flex: 1; }
-  dl { display: flex; flex-wrap: wrap; gap: 4px 8px; margin: 0; padding: 8px 16px; background: var(--panel); }
-  dt { color: var(--muted); }
-  dd { margin: 0 16px 0 0; font-weight: 600; }
   button { min-height: 36px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
   button:hover:not(:disabled) { background: var(--line); }
   button:disabled { opacity: 0.4; cursor: default; }
