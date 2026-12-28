@@ -1,6 +1,6 @@
 # geosetter-rs
 
-Cross-platform photo geotagging in Rust. Early prototype: core library and command line tool.
+Cross-platform photo geotagging in Rust. Early prototype: core library, command line tool and a first desktop app.
 
 An independent project, not affiliated with or endorsed by GeoSetter. See [Acknowledgements](#acknowledgements).
 
@@ -14,6 +14,18 @@ Requires Rust 1.89 or newer and [ExifTool](https://exiftool.org) (12.58 or newer
 - Track times need `Z` or a UTC offset.
 - KML: only timed `gx:Track` data. GeoJSON: `properties.time` (Point) or `properties.coordTimes` (LineString).
 - JPEG and TIFF receive the position themselves; other files get an XMP sidecar and are never written.
+
+## Desktop app
+
+Open a folder, click the map to set the red marker, select photos, choose **Assign** and then **Review and save**. Map tiles come from [OpenFreeMap](https://openfreemap.org) and need a network connection.
+
+Needs Node 22 or newer, ExifTool on the `PATH` and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/). No installers yet.
+
+    cd apps/desktop
+    npm ci
+    npm run tauri dev
+
+Run `npm run build` here once before using `cargo` on the whole workspace.
 
 ## How files are written
 

@@ -1,0 +1,19 @@
+[package]
+name = "geosetter-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version = "1.92" # required by Tauri's webview
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+geosetter-core = { path = "../../../crates/core" }
+serde = { version = "1", features = ["derive"] }
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+
+[features]
+# Set by `tauri build`; without it the window loads the development server.
+custom-protocol = ["tauri/custom-protocol"]
