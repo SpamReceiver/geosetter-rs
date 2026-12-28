@@ -1,7 +1,7 @@
 <script lang="ts">
   import maplibregl from 'maplibre-gl';
   import { onMount } from 'svelte';
-  import type { LatLon, Photo } from './api';
+  import type { LatLon, Photo, Place } from './api';
   import { ahead, aim, cone } from './geo';
 
   type Props = {
@@ -86,6 +86,13 @@
     points.forEach((p) => bounds.extend(lngLat(p.at!)));
     if (!paths) lines.flat().forEach((at) => bounds.extend(lngLat(at)));
     map.fitBounds(bounds, { padding: 60, maxZoom: 15, duration: 0 });
+  }
+
+  export function show({ at, area }: Place) {
+    if (!map) return;
+    const [south, north, west, east] = area ?? [at[0], at[0], at[1], at[1]];
+    map.resize(); // it can miss a change of its size, and would not be centred then
+    map.fitBounds([[west, south], [east, north]], { padding: 40, maxZoom: 16, duration: 0 });
   }
 
   $effect(() => {
