@@ -87,5 +87,6 @@ jobs:
       - name: Test on the Samba share
         shell: pwsh
         run: |
+          cargo test -p geosetter-core --locked --no-run
           $env:TMP = $env:TEMP = "N:\tmp"
           cargo test -p geosetter-core --locked
