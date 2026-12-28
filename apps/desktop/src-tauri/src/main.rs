@@ -178,12 +178,11 @@ fn save(changes: Vec<Change>, opened: State<Opened>) -> Vec<Saved> {
         .collect()
 }
 
-/// Returns the points as time, latitude, longitude and altitude.
+/// Time, latitude, longitude and altitude of a track point.
+type Row = (i64, f64, f64, Option<f64>);
+
 #[tauri::command(async)]
-fn load_track(
-    paths: Vec<PathBuf>,
-    track: State<Track>,
-) -> Result<Vec<(i64, f64, f64, Option<f64>)>, String> {
+fn load_track(paths: Vec<PathBuf>, track: State<Track>) -> Result<Vec<Row>, String> {
     let mut points = Vec::new();
     for path in &paths {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
