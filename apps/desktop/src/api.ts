@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { Channel, invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
 
 export type LatLon = [number, number];
@@ -21,6 +21,10 @@ export type Shot = { path: string; taken: string | null; zone: string | null };
 export type Match = { path: string; time: number | null; position: LatLon | null; ele: number | null };
 export type Pass = { time: number; metres: number };
 
+/** Photos done so far and photos in total. */
+export type Progress = [number, number];
+type OnProgress = (progress: Progress) => void;
+
 export async function pickFolder(): Promise<string | null> {
   return open({ directory: true });
 }
@@ -28,9 +32,11 @@ export async function pickTracks(): Promise<string[] | null> {
   const extensions = ['gpx', 'kml', 'json', 'geojson', 'csv'];
   return open({ multiple: true, filters: [{ name: 'GPS tracks', extensions }] });
 }
-export const openFolder = (folder: string) => invoke<Photo[]>('open_folder', { folder });
+export const openFolder = (folder: string, onProgress: OnProgress) =>
+  invoke<Photo[]>('open_folder', { folder, progress: new Channel(onProgress) });
 export const thumbnail = (path: string) => invoke<string | null>('thumbnail', { path });
-export const save = (changes: Change[]) => invoke<Saved[]>('save', { changes });
+export const save = (changes: Change[], onProgress: OnProgress) =>
+  invoke<Saved[]>('save', { changes, progress: new Channel(onProgress) });
 export const loadTrack = (paths: string[]) => invoke<TrackPoint[]>('load_track', { paths });
 export const matchTrack = (shots: Shot[], correction: number, maxGap: number) =>
   invoke<Match[]>('match_track', { shots, correction, maxGap });

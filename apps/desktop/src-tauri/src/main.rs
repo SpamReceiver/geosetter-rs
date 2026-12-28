@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use tauri::State;
+use tauri::{ipc::Channel, State};
 
 const EXIFTOOL: &str = "exiftool";
 const EXTENSIONS: [&str; 12] = [
@@ -73,6 +73,9 @@ struct Saved {
     error: Option<String>,
 }
 
+/// Photos done so far and photos in total.
+type Progress = (usize, usize);
+
 fn is_photo(path: &Path) -> bool {
     let hidden = path
         .file_name()
@@ -133,10 +136,34 @@ fn known(opened: &State<Opened>, path: &Path) -> Result<(), String> {
     }
 }
 
+/// Handles the items in order and reports how many of them are done, starting with none.
+fn each<T, R>(items: Vec<T>, report: impl Fn(Progress), work: impl Fn(T) -> R) -> Vec<R> {
+    let total = items.len();
+    report((0, total));
+    items
+        .into_iter()
+        .enumerate()
+        .map(|(i, item)| {
+            let result = work(item);
+            report((i + 1, total));
+            result
+        })
+        .collect()
+}
+
+/// A window that no longer listens must not stop the work.
+fn to_window(progress: Channel<Progress>) -> impl Fn(Progress) {
+    move |p| drop(progress.send(p))
+}
+
 #[tauri::command(async)]
-fn open_folder(folder: PathBuf, opened: State<Opened>) -> Result<Vec<Photo>, String> {
+fn open_folder(
+    folder: PathBuf,
+    progress: Channel<Progress>,
+    opened: State<Opened>,
+) -> Result<Vec<Photo>, String> {
     let paths = list(&folder).map_err(|e| format!("cannot read the folder: {e}"))?;
-    let photos: Vec<Photo> = paths.into_iter().map(read).collect();
+    let photos = each(paths, to_window(progress), read);
     // A missing ExifTool fails for every file; say so once.
     if let Some(e) = photos.first().and_then(|p| p.error.as_ref()) {
         if e.starts_with("cannot start") {
@@ -168,14 +195,11 @@ fn write(change: &Change) -> Result<(), String> {
 }
 
 #[tauri::command(async)]
-fn save(changes: Vec<Change>, opened: State<Opened>) -> Vec<Saved> {
-    changes
-        .into_iter()
-        .map(|c| Saved {
-            error: known(&opened, &c.path).and_then(|()| write(&c)).err(),
-            path: c.path,
-        })
-        .collect()
+fn save(changes: Vec<Change>, progress: Channel<Progress>, opened: State<Opened>) -> Vec<Saved> {
+    each(changes, to_window(progress), |c| Saved {
+        error: known(&opened, &c.path).and_then(|()| write(&c)).err(),
+        path: c.path,
+    })
 }
 
 /// Time, latitude, longitude and altitude of a track point.
@@ -289,6 +313,14 @@ mod tests {
         // An unknown time zone is never taken for UTC.
         assert_eq!(at(taken, None, 0), (None, None));
         assert_eq!(at(None, Some("Z"), 0), (None, None));
+    }
+
+    #[test]
+    fn reports_every_item() {
+        let seen = std::cell::RefCell::new(Vec::new());
+        let out = each(vec![1, 2], |p| seen.borrow_mut().push(p), |n| n * 10);
+        assert_eq!(out, [10, 20]);
+        assert_eq!(seen.into_inner(), [(0, 2), (1, 2), (2, 2)]);
     }
 
     #[test]
