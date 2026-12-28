@@ -1,5 +1,7 @@
 <script lang="ts">
-  import maplibregl from 'maplibre-gl';
+  import * as maplibregl from 'maplibre-gl';
+  // Bundled as its own file, because MapLibre cannot find its worker inside an application bundle.
+  import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
   import { onMount } from 'svelte';
   import type { LatLon, Photo, Place } from './api';
   import { basemap } from './basemap.svelte';
@@ -48,6 +50,7 @@
   const lngLat = ([lat, lon]: LatLon): [number, number] => [lon, lat];
 
   onMount(() => {
+    maplibregl.setWorkerUrl(workerUrl);
     map = new maplibregl.Map({
       container: box,
       center: [10, 50],
