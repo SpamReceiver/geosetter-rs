@@ -18,12 +18,21 @@ export type Photo = {
   view: LatLon | null;
   /** Horizontal field of view in degrees. */
   fov: number | null;
+  /** Names of places, such as city and country. */
+  places: string[];
+  /** There is a location that can be removed. */
+  removable: boolean;
+  /** A RAW file holds a location itself. It stays, because such files are never written. */
+  fixed: boolean;
   error: string | null;
 };
+/** `rest` is the number of photos left to read after a stop. */
+export type Reading = { photos: Photo[]; rest: number };
 export type Aim = { degrees: number; view: LatLon; metres: number };
-/** What is null stays as it is in the photo. */
-export type Change = { path: string; position: LatLon | null; ele: number | null; direction: Aim | null };
-export type Saved = { path: string; error: string | null };
+/** What is null stays as it is in the photo. `remove` takes the old location out first, `all` with the names of places. */
+export type Change = { path: string; remove: 'gps' | 'all' | null; position: LatLon | null; ele: number | null; direction: Aim | null };
+/** After a removal, `photo` is the photo as it is now and `left` names the files that still hold the location. */
+export type Saved = { path: string; error: string | null; photo: Photo | null; left: string[] };
 
 /** Unix seconds, latitude, longitude, altitude. */
 export type TrackPoint = [number, number, number, number | null];
@@ -47,8 +56,13 @@ export async function pickTracks(): Promise<string[] | null> {
 }
 /** Not `window.confirm`: Tauri replaces it with one that returns a promise, which always counts as yes. */
 export const ask = (question: string, okLabel: string) => confirm(question, { title: 'geosetter-rs', kind: 'warning', okLabel });
+export const folderReady = (folder: string) => invoke<boolean>('folder_ready', { folder });
 export const openFolder = (folder: string, onProgress: OnProgress) =>
-  invoke<Photo[]>('open_folder', { folder, progress: new Channel(onProgress) });
+  invoke<Reading>('open_folder', { folder, progress: new Channel(onProgress) });
+/** Reads on where the reading was stopped. */
+export const readRest = (onProgress: OnProgress) => invoke<Reading>('read_rest', { progress: new Channel(onProgress) });
+/** `openFolder` or `readRest` then ends after the photo that it is reading. */
+export const stopReading = () => invoke<void>('stop_reading');
 export const thumbnail = (path: string) => invoke<string | null>('thumbnail', { path });
 /** The bytes of a JPEG; empty if the photo has no preview. */
 export const preview = (path: string) => invoke<ArrayBuffer>('preview', { path });

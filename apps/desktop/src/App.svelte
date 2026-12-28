@@ -1,8 +1,10 @@
 <script lang="ts">
-  import { ask, loadTrack, openFolder, pickFolder, pickTracks, save, type LatLon, type Photo, type Place, type Progress, type TrackPoint } from './api';
+  import { onMount } from 'svelte';
+  import { ask, folderReady, loadTrack, openFolder, pickFolder, pickTracks, readRest, save, stopReading, type LatLon, type Photo, type Place, type Progress, type TrackPoint } from './api';
   import { aim, formatDirection } from './geo';
   import Areas from './Areas.svelte';
   import { layout } from './layout.svelte';
+  import { session } from './session.svelte';
   import Favorites from './Favorites.svelte';
   import Help from './Help.svelte';
   import Map from './Map.svelte';
@@ -12,10 +14,14 @@
   import Thumb from './Thumb.svelte';
   import Divider from './Divider.svelte';
 
-  // `at` is a new position, `view` a new view point.
-  type Pending = Record<string, { at?: LatLon; ele?: number | null; view?: LatLon }>;
+  // `remove` takes the old location out, `at` is a new position, `view` a new view point.
+  type Pending = Record<string, { remove?: boolean; at?: LatLon; ele?: number | null; view?: LatLon }>;
+
+  const READING = 'Reading photos…';
 
   let photos = $state.raw<Photo[]>([]);
+  // How many photos of the folder were left out because the reading was stopped.
+  let rest = $state(0);
   let folder = $state('');
   let selected = $state.raw<string[]>([]);
   // The photo clicked last without Shift, where a range starts.
@@ -27,20 +33,18 @@
   let step = $state(-1);
   let side = $state<number>();
   let showMarker = $state(true);
-  let showPhotos = $state(true);
-  let showDirection = $state(true);
-  let showDirections = $state(true);
-  let showFavorites = $state(false);
   let aiming = $state(false);
-  let onlyUnplaced = $state(false);
   let busy = $state('');
   let progress = $state.raw<Progress | null>(null);
   let message = $state('');
   let reviewing = $state(false);
+  let withPlaces = $state(true); // remove the names of places too
   let help = $state(''); // the open help topic
   let styling = $state(false);
   let matching = $state.raw<{ track: TrackPoint[]; names: string } | null>(null);
   let saves = $state(0);
+  // Looking for the last folder; choosing another one ends that.
+  let resuming = false;
   let map: Map;
   let list: HTMLElement;
   let dialog = $state<HTMLDialogElement>();
@@ -48,12 +52,14 @@
   let shown = $derived(
     photos.map((p) => {
       const change = pending[p.path];
-      const at = change?.at ?? p.position;
-      const view = change?.view ?? p.view;
+      const old = change?.remove ? { position: null, view: null, direction: null, ele: null } : p;
+      const at = change?.at ?? old.position;
+      const view = change?.view ?? old.view;
+      const ele = change?.ele ?? old.ele;
       // The view point stays where it is when the photo moves, so the direction follows.
       const turned = change && at && view ? aim(at, view) : null;
-      const direction = turned?.degrees ?? p.direction;
-      return { ...p, at, view, direction, magnetic: p.magnetic && !turned, turned, changed: !!change };
+      const direction = turned?.degrees ?? old.direction;
+      return { ...p, at, view, ele, direction, magnetic: p.magnetic && !turned, turned, changed: !!change };
     }),
   );
   let focused = $derived(shown.find((p) => p.path === selected.at(-1)));
@@ -63,9 +69,14 @@
   // Unreadable photos are left out, as they cannot be placed.
   let unplaced = $derived(new Set(shown.filter((p) => !p.at && !p.error).map((p) => p.path)));
   // Selected photos stay listed, so that Assign never changes a photo out of sight.
-  let listed = $derived(new Set(onlyUnplaced ? [...unplaced, ...selected] : shown.map((p) => p.path)));
+  let listed = $derived(new Set(session.onlyUnplaced ? [...unplaced, ...selected] : shown.map((p) => p.path)));
   let changes = $derived(shown.filter((p) => p.changed));
   let placed = $derived(shown.filter((p) => p.at && selected.includes(p.path)));
+  // Selected photos with a location, saved or not. Without a position there can still be a place name.
+  let located = $derived(
+    shown.filter((p) => selected.includes(p.path) && !p.error && (p.at || (!p.changed && (p.removable || p.fixed)))),
+  );
+  let removing = $derived(changes.filter((p) => pending[p.path].remove));
   let hint = $derived.by(() => {
     if (!aiming) return '';
     const skipped = selected.length - placed.length;
@@ -74,13 +85,18 @@
   });
   let rows = $derived(
     changes.flatMap((p) => {
-      const out: { photo: string; field: string; now: string; then: string }[] = [];
+      const { remove, at } = pending[p.path];
       const old = photos.find((o) => o.path === p.path)!;
-      if (pending[p.path].at) out.push({ photo: p.name, field: 'Position', now: format(p.position), then: format(p.at) });
-      if (p.turned) {
-        const now = formatDirection(old.direction, old.magnetic);
-        out.push({ photo: p.name, field: 'Direction', now, then: formatDirection(p.direction, false) });
+      const out: { photo: string; field: string; now: string; then: string }[] = [];
+      const add = (field: string, now: string, then: string) => out.push({ photo: p.name, field, now, then });
+      const gone = p.fixed ? 'Stays in the RAW file' : 'Removed';
+      if (at || (remove && old.position)) add('Position', format(old.position), at ? format(at) : gone);
+      if (remove && old.ele !== null && p.ele === null) add('Altitude', `${Math.round(old.ele)} m`, gone);
+      if (p.turned || (remove && old.direction !== null)) {
+        add('Direction', formatDirection(old.direction, old.magnetic), p.turned ? formatDirection(p.direction, false) : gone);
       }
+      if (remove && p.places.length) add('Place names', p.places.join(', '), withPlaces ? gone : 'Kept');
+      if (!out.length) add('Other location data', 'Stored', gone);
       return out;
     }),
   );
@@ -94,20 +110,58 @@
 
   async function choose() {
     if (changes.length && !(await ask('Discard the unsaved changes?', 'Discard'))) return;
+    if (resuming) message = '';
+    resuming = false;
     const picked = await pickFolder();
-    if (!picked) return;
-    busy = 'Reading photos…';
-    message = '';
-    try {
-      photos = await openFolder(picked, report);
-      folder = picked;
+    if (picked) await openPhotos(picked);
+  }
+
+  /** Opens the folder of the last session. A drive that is not connected can take long to answer, so nothing is locked meanwhile. */
+  async function resume() {
+    const last = session.folder;
+    if (!last) return;
+    resuming = true;
+    message = `Looking for the last folder, ${last}…`;
+    const ready = await folderReady(last).catch(() => false);
+    if (!resuming) return;
+    resuming = false;
+    if (ready) await openPhotos(last);
+    else message = `The last folder is not available: ${last}. If it is on another drive, connect it and choose Open folder.`;
+  }
+
+  onMount(() => void resume());
+
+  function openPhotos(path: string) {
+    return read(async () => {
+      const found = await openFolder(path, report);
+      photos = found.photos;
+      rest = found.rest;
+      folder = session.folder = path;
       selected = [];
       pending = {};
       past = [];
       aiming = false;
-      if (!photos.length) message = 'No photos in this folder.';
+      if (!photos.length && !rest) message = 'No photos in this folder.';
       // Wait for the list to reach the map before fitting it.
       requestAnimationFrame(() => map.fit());
+    });
+  }
+
+  function openRest() {
+    const before = photos.length;
+    return read(async () => {
+      const found = await readRest(([done, total]) => report([before + done, before + total]));
+      photos = [...photos, ...found.photos];
+      rest = found.rest;
+    });
+  }
+
+  async function read(work: () => Promise<void>) {
+    busy = READING;
+    message = '';
+    try {
+      await work();
+      if (rest) message = `Stopped after ${photos.length} of ${photos.length + rest} photos.`;
     } catch (e) {
       message = String(e);
     } finally {
@@ -116,10 +170,15 @@
     }
   }
 
+  function stop() {
+    busy = 'Stopping…';
+    stopReading();
+  }
+
   function toggleUnplaced() {
     aiming = false;
-    onlyUnplaced = !onlyUnplaced;
-    if (onlyUnplaced) selected = selected.filter((path) => unplaced.has(path));
+    session.onlyUnplaced = !session.onlyUnplaced;
+    if (session.onlyUnplaced) selected = selected.filter((path) => unplaced.has(path));
   }
 
   function pick(path: string, more: boolean) {
@@ -174,6 +233,19 @@
     pending = next;
   }
 
+  function removeLocation() {
+    aiming = false;
+    past = [...past, pending];
+    const next = { ...pending };
+    for (const { path, removable } of located) {
+      if (removable) next[path] = { remove: true };
+      else delete next[path]; // only assigned, not saved
+    }
+    const stuck = located.filter((p) => p.fixed).map((p) => p.name);
+    message = stuck.length ? `The location inside RAW files stays, because they are never written: ${stuck.join(', ')}` : '';
+    pending = next;
+  }
+
   function setView(paths: string[], view: LatLon) {
     past = [...past, pending];
     pending = { ...pending, ...Object.fromEntries(paths.map((path) => [path, { ...pending[path], view }])) };
@@ -190,7 +262,7 @@
     setView(paths, at);
     const here = placed.length - paths.length;
     if (here) message = `${here} ${here === 1 ? 'photo was' : 'photos were'} taken right there and left out.`;
-    showDirection = true;
+    session.showDirection = true;
     aiming = false;
   }
 
@@ -228,7 +300,10 @@
   }
 
   function key(e: KeyboardEvent) {
-    if (e.key === 'Escape') aiming = false;
+    if (e.key === 'Escape') {
+      aiming = false;
+      if (busy === READING) stop();
+    }
     if (e.key !== 'F1') return;
     e.preventDefault();
     if (!help) openHelp();
@@ -236,7 +311,16 @@
 
   async function review() {
     reviewing = true;
+    withPlaces = true;
     requestAnimationFrame(() => dialog?.showModal());
+  }
+
+  /** Says which files still tell where the photos were taken. */
+  function remains(files: string[]) {
+    const originals = files.filter((f) => f.endsWith('_original'));
+    const parts = files.filter((f) => !f.endsWith('_original'));
+    if (originals.length) parts.push(originals.length === 1 ? originals[0] : `${originals.length} kept originals (…_original)`);
+    return parts.length ? ` The location is still in: ${parts.join(', ')}.` : '';
   }
 
   async function write() {
@@ -246,17 +330,19 @@
       const results = await save(
         changes.map((p) => {
           const { at = null, ele = null } = pending[p.path];
-          return { path: p.path, position: at, ele, direction: p.turned };
+          const remove = pending[p.path].remove ? (withPlaces ? 'all' : 'gps') : null;
+          return { path: p.path, remove, position: at, ele, direction: p.turned };
         }),
         report,
       );
       const done = new Set(results.filter((r) => !r.error).map((r) => r.path));
       const written = new globalThis.Map(changes.filter((p) => done.has(p.path)).map((p) => [p.path, p]));
+      const reread = new globalThis.Map(results.map((r) => [r.path, r.photo]));
       photos = photos.map((p) => {
         const now = written.get(p.path);
         if (!now) return p;
-        const { at: position, view, direction, magnetic } = now;
-        return { ...p, position, view, direction, magnetic, ele: pending[p.path].ele ?? p.ele };
+        const { at: position, view, direction, magnetic, ele } = now;
+        return reread.get(p.path) ?? { ...p, position, view, direction, magnetic, ele, removable: true };
       });
       pending = Object.fromEntries(Object.entries(pending).filter(([path]) => !done.has(path)));
       past = [];
@@ -265,6 +351,7 @@
       message = failed.length
         ? `${done.size} saved, ${failed.length} not saved: ${failed.map((f) => `${f.path}: ${f.error}`).join('; ')}`
         : `${done.size} saved.`;
+      message += remains(results.flatMap((r) => r.left));
     } catch (e) {
       message = String(e);
     } finally {
@@ -276,7 +363,9 @@
 
 <svelte:window onkeydown={key} />
 
-<div class="app" inert={!!busy} style:--side="{side}px">
+<div class={['app', { busy }]} style:--side="{side}px">
+  <!-- The footer stays out of the lock, so that the reading can be stopped. -->
+  <div class="work" inert={!!busy}>
   <header>
     <h1 title={folder}>{folder ? folder.split(/[\\/]/).filter(Boolean).at(-1) : 'geosetter-rs'}</h1>
     <button aria-pressed={layout.shown.preview} onclick={() => (layout.shown.preview = !layout.shown.preview)}>Preview</button>
@@ -289,8 +378,9 @@
   </header>
 
   <aside aria-label="Photos" bind:this={list}>
-    <p><strong>{photos.length} photos</strong> <span>{selected.length} selected</span></p>
-    <button class="filter" aria-pressed={onlyUnplaced} disabled={!photos.length} onclick={toggleUnplaced}>
+    <p><strong>{photos.length} {rest ? `of ${photos.length + rest} ` : ''}photos</strong> <span>{selected.length} selected</span></p>
+    {#if rest}<button class="filter" onclick={openRest}>Read the other {rest}</button>{/if}
+    <button class="filter" aria-pressed={session.onlyUnplaced} disabled={!photos.length && !session.onlyUnplaced} onclick={toggleUnplaced}>
       Only without location ({unplaced.size})
     </button>
     {#if photos.length && !listed.size}<p>No photos without a location.</p>{/if}
@@ -323,35 +413,38 @@
       <button class="assign" disabled={!marker || !selected.length} onclick={assign}>
         Assign to {selected.length} {selected.length === 1 ? 'photo' : 'photos'}
       </button>
-      <button disabled={!focused?.at} onclick={() => place(focused!.at!, pending[focused!.path]?.ele ?? focused!.ele)}>
+      <button disabled={!located.length} onclick={removeLocation}>Remove location</button>
+      <button disabled={!focused?.at} onclick={() => place(focused!.at!, focused!.ele)}>
         Marker from photo
       </button>
       <button disabled={step <= 0} onclick={() => { step -= 1; showMarker = true; }}>Previous</button>
       <button disabled={step >= trail.length - 1} onclick={() => { step += 1; showMarker = true; }}>Next</button>
-      <button aria-pressed={showFavorites} onclick={() => { showFavorites = !showFavorites; aiming = false; }}>Favorites</button>
+      <button aria-pressed={session.showFavorites} onclick={() => { session.showFavorites = !session.showFavorites; aiming = false; }}>Favorites</button>
       <span class="gap"></span>
-      <button aria-pressed={showDirection} onclick={() => (showDirection = !showDirection)}>Direction</button>
-      <button aria-pressed={showDirections} disabled={!showPhotos} onclick={() => (showDirections = !showDirections)}>All directions</button>
+      <button aria-pressed={session.showDirection} onclick={() => (session.showDirection = !session.showDirection)}>Direction</button>
+      <button aria-pressed={session.showDirections} disabled={!session.showPhotos} onclick={() => (session.showDirections = !session.showDirections)}>All directions</button>
       <button aria-pressed={aiming} disabled={!placed.length} onclick={() => (aiming = !aiming)}>Set direction</button>
       <span class="gap"></span>
-      <button aria-pressed={showPhotos} onclick={() => (showPhotos = !showPhotos)}>Photo positions</button>
+      <button aria-pressed={session.showPhotos} onclick={() => (session.showPhotos = !session.showPhotos)}>Photo positions</button>
       <button onclick={() => map.fit()}>Zoom to all</button>
       <button disabled={!selected.length} onclick={() => map.fit(selected)}>Zoom to selection</button>
       <span class="gap"></span>
       <button onclick={() => (styling = true)}>Map style</button>
     </div>
-    <Areas photo={focused && { ...focused, ele: pending[focused.path]?.ele ?? focused.ele }} {saves}>
+    <Areas photo={focused} {saves}>
       <div class="canvas">
         <Map
-          bind:this={map} photos={shown} {selected} {marker} {showPhotos} {showDirection} {showDirections} {aiming}
+          bind:this={map} photos={shown} {selected} {marker} showPhotos={session.showPhotos}
+          showDirection={session.showDirection} showDirections={session.showDirections} {aiming}
           onplace={click} onpick={pickOnMap} onview={(path, view) => setView([path], view)}
         />
         <Search onfound={found} />
-        {#if showFavorites && !aiming}<Favorites marker={marker && trail[step]} onpick={visit} />{/if}
+        {#if session.showFavorites && !aiming}<Favorites marker={marker && trail[step]} onpick={visit} />{/if}
         <p class="hint" aria-live="polite">{hint}</p>
       </div>
     </Areas>
   </main>
+  </div>
 
   <footer>
     <p aria-live="polite">{busy || message || (changes.length ? `${changes.length} with unsaved changes` : 'No unsaved changes')}</p>
@@ -359,8 +452,9 @@
       <span class="count">{progress[0]} of {progress[1]}</span>
       <progress aria-label={busy} value={progress[0]} max={progress[1]}></progress>
     {/if}
-    <button disabled={!past.length} onclick={undo}>Undo last change</button>
-    <button class="primary" disabled={!changes.length} onclick={review}>Review and save</button>
+    {#if busy === READING}<button class="stop" title="Esc" onclick={stop}>Stop</button>{/if}
+    <button disabled={!!busy || !past.length} onclick={undo}>Undo last change</button>
+    <button class="primary" disabled={!!busy || !changes.length} onclick={review}>Review and save</button>
   </footer>
 </div>
 
@@ -387,6 +481,12 @@
         {/each}
       </tbody>
     </table>
+    {#if removing.length}
+      {#if removing.some((p) => p.places.length)}
+        <label><input type="checkbox" bind:checked={withPlaces} /> Remove place names too, such as city and country</label>
+      {/if}
+      <p><strong>The kept originals still hold the location.</strong> Delete the files ending in <code>_original</code> before you pass on the folder. Titles, descriptions, keywords and file names are not changed and may name a place.</p>
+    {/if}
     <p>The first original of each file is kept as <code>name_original</code>. An altitude already in a photo stays unless you matched it to a track or took the marker from another photo or a favorite.</p>
     <div class="actions">
       <button onclick={() => dialog?.close()}>Cancel</button>
@@ -401,10 +501,10 @@
     :global(:root) { --paper: #0f1d1a; --panel: #182925; --ink: #e4eee9; --muted: #a5bab2; --line: #35504a; --accent: #84d6ba; --on: #0b2a22; --warn: #4b3412; --warnink: #ffd394; --sel: #ff7dbb; }
   }
   :global(body) { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.4 system-ui, sans-serif; }
-  /* The locked app ignores the mouse, so the page behind it shows the cursor. */
-  :global(body:has(.app[inert])) { cursor: wait; }
-  :global(dialog) { cursor: auto; }
   .app { display: grid; grid-template: 'head head head' auto 'side split main' minmax(0, 1fr) 'foot foot foot' auto / var(--side) 10px minmax(0, 1fr); height: 100vh; }
+  /* The locked part ignores the mouse, so the cursor of the app shows through. */
+  .busy, .busy button:disabled { cursor: wait; }
+  .work { display: contents; }
   header, footer { display: flex; align-items: center; gap: 12px; padding: 8px 16px; }
   header { grid-area: head; }
   footer { grid-area: foot; background: var(--warn); color: var(--warnink); }
@@ -415,6 +515,7 @@
   aside { grid-area: side; overflow: auto; background: var(--panel); padding: 0 6px 0 12px; }
   aside p { display: flex; justify-content: space-between; }
   aside p span { color: var(--muted); }
+  .stop { border: 1px solid currentColor; }
   .filter { width: 100%; margin-bottom: 12px; border: 1px solid var(--muted); }
   .filter[aria-pressed='true'], .filter[aria-pressed='true']:hover { background: var(--accent); color: var(--on); }
   ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 10px; }
@@ -440,5 +541,6 @@
   dialog { max-width: min(700px, 90vw); border: 0; border-radius: 8px; background: var(--panel); color: var(--ink); }
   table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
   th, td { text-align: left; padding: 4px 16px 4px 0; border-bottom: 1px solid var(--line); }
+  label { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-weight: 600; }
   .actions { display: flex; justify-content: flex-end; gap: 8px; }
 </style>
