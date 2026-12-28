@@ -1,6 +1,8 @@
 // No console window next to the app on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod thumb;
+
 use geosetter_core::{
     exif,
     track::{self, Point},
@@ -209,7 +211,7 @@ fn open_folder(
 #[tauri::command(async)]
 fn thumbnail(path: PathBuf, opened: State<Opened>) -> Result<Option<String>, String> {
     known(&opened, &path)?;
-    exif::thumbnail(exiftool(), &path).map_err(|e| format!("{e:#}"))
+    thumb::jpeg(exiftool(), &path).map_err(|e| format!("{e:#}"))
 }
 
 fn write(change: &Change) -> Result<(), String> {

@@ -374,6 +374,7 @@
   button:focus-visible { outline: 3px solid var(--sel); outline-offset: 2px; }
   .assign, .assign:hover:not(:disabled) { background: var(--pin); color: #fff; }
   .primary, .primary:hover:not(:disabled) { background: var(--accent); color: var(--on); }
+  li { min-width: 0; } /* Long file names must not widen a column and push photos out of the list. */
   .photo { scroll-margin: 10px; display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 3px; text-align: left; font-weight: 400; font-size: 13px; }
   .photo[aria-pressed='true'] { outline: 3px solid var(--sel); background: transparent; }
   .name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

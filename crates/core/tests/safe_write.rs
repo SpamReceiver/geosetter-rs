@@ -1,6 +1,6 @@
 //! These tests need ExifTool 12.58 or newer on the PATH.
 use geosetter_core::{
-    exif::{self, write_position, Direction},
+    exif::{self, thumbnail, write_position, Direction},
     track::Point,
 };
 use std::fs::{self, FileTimes};
@@ -209,4 +209,11 @@ fn reads_position_and_direction_from_the_sidecar() {
     assert_eq!(info.position, Some((P.lat, P.lon)));
     assert!((info.ele.unwrap() - P.ele.unwrap()).abs() < 0.01);
     assert_eq!((info.direction, info.view), (Some(123.45), Some(d.view)));
+}
+
+#[test]
+fn thumbnail_comes_with_the_shape_of_the_photo() {
+    let found = thumbnail("exiftool", &photo("thumbnail")).unwrap();
+    assert!(found.jpeg.unwrap().starts_with("/9j/"));
+    assert_eq!(found.size, Some((160.0, 120.0)));
 }
