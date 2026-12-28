@@ -1,5 +1,9 @@
 //! ExifTool access. Arguments go through stdin, never through a shell.
-use crate::{safe, track::Point};
+use crate::{
+    location::{self, Remove},
+    safe,
+    track::Point,
+};
 use anyhow::{bail, Context, Result};
 use serde_json::{value::RawValue, Map, Value};
 use std::collections::BTreeMap;
@@ -51,9 +55,9 @@ fn arg(path: &Path) -> Result<String> {
         .to_owned())
 }
 
-fn read_json(tool: &str, path: &Path, tags: &[&str]) -> Result<Value> {
+fn read_json(tool: &str, path: &Path, tags: &[impl AsRef<str>]) -> Result<Value> {
     let mut args = vec!["-j".to_owned(), "-n".to_owned()];
-    args.extend(tags.iter().map(|t| t.to_string()));
+    args.extend(tags.iter().map(|t| t.as_ref().to_owned()));
     args.push(arg(path)?);
     let v: Value = serde_json::from_str(&run(tool, &args)?.0)?;
     Ok(v[0].clone())
@@ -110,6 +114,11 @@ fn target(photo: &Path) -> (PathBuf, bool) {
     }
 }
 
+/// Whether `file` is the one that receives the data of `photo`.
+pub fn written_to(photo: &Path, file: &Path) -> bool {
+    target(photo).0 == file
+}
+
 /// Every tag of every group, duplicates included, plus a hash of the image data.
 fn snapshot(tool: &str, path: &Path) -> Result<Map<String, Value>> {
     match read_json(tool, path, &["-a", "-u", "-G1:4", "-all", "-ImageDataHash"])? {
@@ -120,9 +129,8 @@ fn snapshot(tool: &str, path: &Path) -> Result<Map<String, Value>> {
 
 /// Tags that legitimately differ after a rewrite: file facts, derived values
 /// and positions inside the file. The image data itself is covered by the hash.
-fn may_change(key: &str, written: &[&str]) -> bool {
-    let group = key.split(':').next().unwrap_or("");
-    let tag = key.rsplit(':').next().unwrap_or("");
+fn may_change(key: &str, written: &[&str], removed: Option<Remove>) -> bool {
+    let (group, tag) = group_and_tag(key);
     matches!(group, "SourceFile" | "System" | "Composite" | "ExifTool")
         || matches!(
             tag,
@@ -138,6 +146,41 @@ fn may_change(key: &str, written: &[&str]) -> bool {
                 | "TileOffsets"
         )
         || written.contains(&tag)
+        || removed.is_some_and(|level| editable(group) && location::covers(level, key))
+}
+
+/// Groups whose tags ExifTool can remove one by one. Maker notes are not among them.
+fn editable(group: &str) -> bool {
+    matches!(group, "GPS" | "IPTC") || group.starts_with("XMP")
+}
+
+fn group_and_tag(key: &str) -> (&str, &str) {
+    let group = key.split(':').next().unwrap_or("");
+    (group, key.rsplit(':').next().unwrap_or(""))
+}
+
+/// Tags that a block of metadata must have. ExifTool drops the block, if after a removal only
+/// these are left and hold their standard values.
+fn is_filler(key: &str, after: &Map<String, Value>) -> bool {
+    let (group, tag) = group_and_tag(key);
+    let filler: &[&str] = match group {
+        "IFD0" => &[
+            "XResolution",
+            "YResolution",
+            "ResolutionUnit",
+            "YCbCrPositioning",
+        ],
+        "IPTC" => &["ApplicationRecordVersion"],
+        _ => &[],
+    };
+    filler.contains(&tag) && !after.keys().any(|k| group_and_tag(k).0 == group)
+}
+
+/// `Copy1` and so on count tags of the same name in all groups, so they shift when one goes.
+fn is_renumbered(key: &str, value: &Value, after: &Map<String, Value>) -> bool {
+    after
+        .iter()
+        .any(|(k, v)| v == value && group_and_tag(k) == group_and_tag(key))
 }
 
 /// Fails if anything except the written tags was lost or altered.
@@ -145,14 +188,31 @@ fn check_kept(
     before: &Map<String, Value>,
     after: &Map<String, Value>,
     written: &[&str],
+    removed: Option<Remove>,
 ) -> Result<()> {
     let lost: Vec<_> = before
         .iter()
-        .filter(|(k, v)| !may_change(k, written) && after.get(*k) != Some(*v))
+        .filter(|(k, v)| !may_change(k, written, removed) && after.get(*k) != Some(*v))
+        .filter(|(k, v)| removed.is_none() || !is_filler(k, after) && !is_renumbered(k, v, after))
         .map(|(k, _)| k.as_str())
         .collect();
     if !lost.is_empty() {
         bail!("write would alter other data: {}", lost.join(", "));
+    }
+    Ok(())
+}
+
+/// Fails if the location is still there, except for what was written anew.
+fn check_removed(after: &Map<String, Value>, written: &[&str], level: Remove) -> Result<()> {
+    let left: Vec<_> = location::found(level, after)
+        .into_iter()
+        .filter(|k| {
+            let (group, tag) = group_and_tag(k);
+            editable(group) && !written.contains(&tag)
+        })
+        .collect();
+    if !left.is_empty() {
+        bail!("cannot remove {}", left.join(", "));
     }
     Ok(())
 }
@@ -243,15 +303,16 @@ pub fn write_position(
     p: &Point,
     offset: Option<&str>,
 ) -> Result<PathBuf> {
-    write(tool, photo, Some(p), None, offset)
+    write(tool, photo, None, Some(p), None, offset)
 }
 
 /// Writes on a checked copy that then replaces the file; see `safe`.
 /// On any error or warning the original stays as it was.
-/// Whatever is `None` is left as it is in the photo.
+/// Whatever is `None` is left as it is in the photo. The old location is removed first.
 pub fn write(
     tool: &str,
     photo: &Path,
+    remove: Option<Remove>,
     position: Option<&Point>,
     direction: Option<&Direction>,
     offset: Option<&str>,
@@ -268,8 +329,14 @@ pub fn write(
         want.push(("EXIF", "OffsetTimeOriginal", o.to_owned()));
     }
     if want.is_empty() {
-        bail!("nothing to write");
+        let Some(level) = remove else {
+            bail!("nothing to write");
+        };
+        if !file.exists() || !holds_location(tool, &file, level)? {
+            return Ok(file);
+        }
     }
+    let removal = remove.map_or_else(Vec::new, |level| location::removal(level, sidecar));
     let written: Vec<&str> = want.iter().map(|w| w.1).collect();
     let sets = || want.iter().map(|(g, t, v)| format!("-{g}:{t}={v}"));
 
@@ -308,6 +375,14 @@ pub fn write(
             let mut args: Vec<String> = sets().collect();
             args.extend(["-o".to_owned(), arg(new)?, arg(photo)?]);
             write(args)?;
+            // ExifTool also copies what the photo holds, which wins over the new values.
+            let mut args = removal;
+            args.extend(sets());
+            args.extend(["-overwrite_original_in_place".to_owned(), arg(new)?]);
+            write(args)?;
+            if let Some(level) = remove {
+                check_removed(&snapshot(tool, new)?, &written, level)?;
+            }
             verify(new)
         })?;
     } else {
@@ -316,14 +391,46 @@ pub fn write(
             if !sidecar && !has_hash(&before) {
                 bail!("ExifTool cannot hash the image data; version 12.58 or newer is needed");
             }
-            let mut args: Vec<String> = sets().collect();
+            let mut args = removal;
+            args.extend(sets());
             args.extend(["-overwrite_original_in_place".to_owned(), arg(copy)?]);
             write(args)?;
             verify(copy)?;
-            check_kept(&before, &snapshot(tool, copy)?, &written)
+            let after = snapshot(tool, copy)?;
+            if let Some(level) = remove {
+                check_removed(&after, &written, level)?;
+            }
+            check_kept(&before, &after, &written, remove)
         })?;
     }
     Ok(file)
+}
+
+/// Whether a file tells where a photo was taken, also in pictures embedded in it.
+fn holds_location(tool: &str, file: &Path, level: Remove) -> Result<bool> {
+    let mut tags = vec!["-a".to_owned(), "-G1:3:4".into(), "-ee".into()];
+    tags.extend(location::tags());
+    let v = read_json(tool, file, &tags)?;
+    Ok(v.as_object()
+        .is_some_and(|tags| !location::found(level, tags).is_empty()))
+}
+
+/// The files of a photo that still tell where it was taken: the photo itself, its sidecars and
+/// the originals kept of them. One that cannot be read is included, as nobody knows.
+pub fn location_left(tool: &str, photo: &Path, level: Remove) -> Result<Vec<PathBuf>> {
+    let mut appended = photo.as_os_str().to_owned();
+    appended.push(".xmp");
+    let mut files = Vec::new();
+    for file in [
+        photo.to_owned(),
+        photo.with_extension("xmp"),
+        appended.into(),
+    ] {
+        let original = safe::backup_path(&file)?;
+        files.extend([file, original]);
+    }
+    files.retain(|f| f.exists() && holds_location(tool, f, level).unwrap_or(true));
+    Ok(files)
 }
 
 /// What a browser needs to know about one photo.
@@ -346,10 +453,18 @@ pub struct Info {
     pub view: Option<(f64, f64)>,
     /// Horizontal field of view in degrees, if the focal length and sensor size are known.
     pub fov: Option<f64>,
+    /// Names of places, such as city and country.
+    pub places: Vec<String>,
+    /// There is a location that `write` can remove.
+    pub removable: bool,
+    /// A RAW file holds a location itself. It stays, because such files are never written.
+    pub fixed: bool,
 }
 
 fn info(path: &Path, v: &Value) -> Info {
     let num = |k: &str| v[k].as_f64();
+    let none = Map::new();
+    let tags = v.as_object().unwrap_or(&none);
     Info {
         path: path.to_path_buf(),
         taken: v["DateTimeOriginal"].as_str().map(str::to_owned),
@@ -365,6 +480,9 @@ fn info(path: &Path, v: &Value) -> Info {
         view: num("GPSDestLatitude").zip(num("GPSDestLongitude")),
         // A focus distance may follow the angle.
         fov: num("FOV").or_else(|| v["FOV"].as_str()?.split(' ').next()?.parse().ok()),
+        places: location::places(tags),
+        removable: !location::found(Remove::GpsAndPlaces, tags).is_empty(),
+        fixed: false,
     }
 }
 
@@ -372,23 +490,32 @@ fn info(path: &Path, v: &Value) -> Info {
 pub fn read_info(tool: &str, photo: &Path) -> Result<Info> {
     // Without a group ExifTool prefers its composite values, which carry the sign of the
     // hemisphere reference. Sidecars have no composites for these; their own values are signed.
-    let gps = [
-        "-GPSLatitude",
-        "-GPSLongitude",
-        "-Composite:GPSAltitude",
-        "-GPSImgDirection",
-        "-GPSImgDirectionRef",
-        "-GPSDestLatitude",
-        "-GPSDestLongitude",
-    ];
-    let mut tags = vec![
+    let mut gps = location::tags();
+    gps.extend(
+        [
+            "-GPSLatitude",
+            "-GPSLongitude",
+            "-Composite:GPSAltitude",
+            "-GPSImgDirection",
+            "-GPSImgDirectionRef",
+            "-GPSDestLatitude",
+            "-GPSDestLongitude",
+        ]
+        .map(str::to_owned),
+    );
+    let mut tags = [
         "-EXIF:DateTimeOriginal",
         "-EXIF:OffsetTimeOriginal",
         "-Composite:FOV",
-    ];
-    tags.extend(gps);
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    tags.extend_from_slice(&gps);
     let mut out = info(photo, &read_json(tool, photo, &tags)?);
     let (file, sidecar) = target(photo);
+    if sidecar {
+        (out.fixed, out.removable) = (out.removable, false);
+    }
     if sidecar && file.exists() {
         let side = info(photo, &read_json(tool, &file, &gps)?);
         if side.position.is_some() {
@@ -397,6 +524,9 @@ pub fn read_info(tool: &str, photo: &Path) -> Result<Info> {
         if side.direction.is_some() {
             (out.direction, out.magnetic, out.view) = (side.direction, side.magnetic, side.view);
         }
+        out.removable = side.removable;
+        out.places.retain(|p| !side.places.contains(p));
+        out.places.splice(0..0, side.places);
     }
     Ok(out)
 }

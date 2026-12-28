@@ -13,6 +13,7 @@
   import LayersIcon from '@lucide/svelte/icons/layers';
   import MapPinIcon from '@lucide/svelte/icons/map-pin';
   import MapPinCheckIcon from '@lucide/svelte/icons/map-pin-check';
+  import MapPinOffIcon from '@lucide/svelte/icons/map-pin-off';
   import MaximizeIcon from '@lucide/svelte/icons/maximize';
   import RadarIcon from '@lucide/svelte/icons/radar';
   import RouteIcon from '@lucide/svelte/icons/route';
@@ -34,8 +35,8 @@
   import Thumb from './Thumb.svelte';
   import Divider from './Divider.svelte';
 
-  // `at` is a new position, `view` a new view point.
-  type Pending = Record<string, { at?: LatLon; ele?: number | null; view?: LatLon }>;
+  // `remove` takes the old location out, `at` is a new position, `view` a new view point.
+  type Pending = Record<string, { remove?: boolean; at?: LatLon; ele?: number | null; view?: LatLon }>;
 
   const READING = 'Reading photos…';
 
@@ -58,6 +59,7 @@
   let progress = $state.raw<Progress | null>(null);
   let message = $state('');
   let reviewing = $state(false);
+  let withPlaces = $state(true); // remove the names of places too
   let help = $state(''); // the open help topic
   let styling = $state(false);
   let matching = $state.raw<{ track: TrackPoint[]; names: string } | null>(null);
@@ -71,12 +73,14 @@
   let shown = $derived(
     photos.map((p) => {
       const change = pending[p.path];
-      const at = change?.at ?? p.position;
-      const view = change?.view ?? p.view;
+      const old = change?.remove ? { position: null, view: null, direction: null, ele: null } : p;
+      const at = change?.at ?? old.position;
+      const view = change?.view ?? old.view;
+      const ele = change?.ele ?? old.ele;
       // The view point stays where it is when the photo moves, so the direction follows.
       const turned = change && at && view ? aim(at, view) : null;
-      const direction = turned?.degrees ?? p.direction;
-      return { ...p, at, view, direction, magnetic: p.magnetic && !turned, turned, changed: !!change };
+      const direction = turned?.degrees ?? old.direction;
+      return { ...p, at, view, ele, direction, magnetic: p.magnetic && !turned, turned, changed: !!change };
     }),
   );
   let focused = $derived(shown.find((p) => p.path === selected.at(-1)));
@@ -89,6 +93,11 @@
   let listed = $derived(new Set(session.onlyUnplaced ? [...unplaced, ...selected] : shown.map((p) => p.path)));
   let changes = $derived(shown.filter((p) => p.changed));
   let placed = $derived(shown.filter((p) => p.at && selected.includes(p.path)));
+  // Selected photos with a location, saved or not. Without a position there can still be a place name.
+  let located = $derived(
+    shown.filter((p) => selected.includes(p.path) && !p.error && (p.at || (!p.changed && (p.removable || p.fixed)))),
+  );
+  let removing = $derived(changes.filter((p) => pending[p.path].remove));
   let hint = $derived.by(() => {
     if (!aiming) return '';
     const skipped = selected.length - placed.length;
@@ -97,13 +106,18 @@
   });
   let rows = $derived(
     changes.flatMap((p) => {
-      const out: { photo: string; field: string; now: string; then: string }[] = [];
+      const { remove, at } = pending[p.path];
       const old = photos.find((o) => o.path === p.path)!;
-      if (pending[p.path].at) out.push({ photo: p.name, field: 'Position', now: format(p.position), then: format(p.at) });
-      if (p.turned) {
-        const now = formatDirection(old.direction, old.magnetic);
-        out.push({ photo: p.name, field: 'Direction', now, then: formatDirection(p.direction, false) });
+      const out: { photo: string; field: string; now: string; then: string }[] = [];
+      const add = (field: string, now: string, then: string) => out.push({ photo: p.name, field, now, then });
+      const gone = p.fixed ? 'Stays in the RAW file' : 'Removed';
+      if (at || (remove && old.position)) add('Position', format(old.position), at ? format(at) : gone);
+      if (remove && old.ele !== null && p.ele === null) add('Altitude', `${Math.round(old.ele)} m`, gone);
+      if (p.turned || (remove && old.direction !== null)) {
+        add('Direction', formatDirection(old.direction, old.magnetic), p.turned ? formatDirection(p.direction, false) : gone);
       }
+      if (remove && p.places.length) add('Place names', p.places.join(', '), withPlaces ? gone : 'Kept');
+      if (!out.length) add('Other location data', 'Stored', gone);
       return out;
     }),
   );
@@ -240,6 +254,19 @@
     pending = next;
   }
 
+  function removeLocation() {
+    aiming = false;
+    past = [...past, pending];
+    const next = { ...pending };
+    for (const { path, removable } of located) {
+      if (removable) next[path] = { remove: true };
+      else delete next[path]; // only assigned, not saved
+    }
+    const stuck = located.filter((p) => p.fixed).map((p) => p.name);
+    message = stuck.length ? `The location inside RAW files stays, because they are never written: ${stuck.join(', ')}` : '';
+    pending = next;
+  }
+
   function setView(paths: string[], view: LatLon) {
     past = [...past, pending];
     pending = { ...pending, ...Object.fromEntries(paths.map((path) => [path, { ...pending[path], view }])) };
@@ -305,7 +332,16 @@
 
   async function review() {
     reviewing = true;
+    withPlaces = true;
     requestAnimationFrame(() => dialog?.showModal());
+  }
+
+  /** Says which files still tell where the photos were taken. */
+  function remains(files: string[]) {
+    const originals = files.filter((f) => f.endsWith('_original'));
+    const parts = files.filter((f) => !f.endsWith('_original'));
+    if (originals.length) parts.push(originals.length === 1 ? originals[0] : `${originals.length} kept originals (…_original)`);
+    return parts.length ? ` The location is still in: ${parts.join(', ')}.` : '';
   }
 
   async function write() {
@@ -315,17 +351,19 @@
       const results = await save(
         changes.map((p) => {
           const { at = null, ele = null } = pending[p.path];
-          return { path: p.path, position: at, ele, direction: p.turned };
+          const remove = pending[p.path].remove ? (withPlaces ? 'all' : 'gps') : null;
+          return { path: p.path, remove, position: at, ele, direction: p.turned };
         }),
         report,
       );
       const done = new Set(results.filter((r) => !r.error).map((r) => r.path));
       const written = new globalThis.Map(changes.filter((p) => done.has(p.path)).map((p) => [p.path, p]));
+      const reread = new globalThis.Map(results.map((r) => [r.path, r.photo]));
       photos = photos.map((p) => {
         const now = written.get(p.path);
         if (!now) return p;
-        const { at: position, view, direction, magnetic } = now;
-        return { ...p, position, view, direction, magnetic, ele: pending[p.path].ele ?? p.ele };
+        const { at: position, view, direction, magnetic, ele } = now;
+        return reread.get(p.path) ?? { ...p, position, view, direction, magnetic, ele, removable: true };
       });
       pending = Object.fromEntries(Object.entries(pending).filter(([path]) => !done.has(path)));
       past = [];
@@ -334,6 +372,7 @@
       message = failed.length
         ? `${done.size} saved, ${failed.length} not saved: ${failed.map((f) => `${f.path}: ${f.error}`).join('; ')}`
         : `${done.size} saved.`;
+      message += remains(results.flatMap((r) => r.left));
     } catch (e) {
       message = String(e);
     } finally {
@@ -364,9 +403,13 @@
         <button class="assign" disabled={!marker || !selected.length} title="Assign: move the selected photos to the red marker. Needs a marker and selected photos." onclick={assign}>
           <MapPinCheckIcon size={16} />Assign to {selected.length} {selected.length === 1 ? 'photo' : 'photos'}
         </button>
+          <button
+            disabled={!located.length} title="Remove location: take the location out of the selected photos. Needs selected photos that contain one."
+            onclick={removeLocation}
+          ><MapPinOffIcon size={16} /><span class="label">Remove location</span></button>
         <button
           disabled={!focused?.at} title="Marker from photo: put the red marker where the photo selected last was taken"
-          onclick={() => place(focused!.at!, pending[focused!.path]?.ele ?? focused!.ele)}
+          onclick={() => place(focused!.at!, focused!.ele)}
         >
           <ImageUpIcon size={16} /><span class="label">Marker from photo</span>
         </button>
@@ -387,7 +430,7 @@
         ><CrosshairIcon size={16} /><span class="label">Set direction</span></button>
       </div>
     </div>
-    <div class="group" role="group" aria-labelledby="group-zoom">
+    <div class="group zoom" role="group" aria-labelledby="group-zoom">
       <span class="caption" id="group-zoom">Quick zoom</span>
       <div class="buttons">
         <button title="Zoom to all: show all placed photos on the map" onclick={() => map.fit()}><MaximizeIcon size={16} /><span class="label">Zoom to all</span></button>
@@ -450,7 +493,7 @@
   <Divider bind:width={side} />
 
   <main>
-    <Areas photo={focused && { ...focused, ele: pending[focused.path]?.ele ?? focused.ele }} {saves}>
+    <Areas photo={focused} {saves}>
       <div class="canvas">
         <Map
           bind:this={map} photos={shown} {selected} {marker} showPhotos={session.showPhotos}
@@ -500,6 +543,12 @@
         {/each}
       </tbody>
     </table>
+    {#if removing.length}
+      {#if removing.some((p) => p.places.length)}
+        <label><input type="checkbox" bind:checked={withPlaces} /> Remove place names too, such as city and country</label>
+      {/if}
+      <p><strong>The kept originals still hold the location.</strong> Delete the files ending in <code>_original</code> before you pass on the folder. Titles, descriptions, keywords and file names are not changed and may name a place.</p>
+    {/if}
     <p>The first original of each file is kept as <code>name_original</code>. An altitude already in a photo stays unless you matched it to a track or took the marker from another photo or a favorite.</p>
     <div class="actions">
       <button onclick={() => dialog?.close()}>Cancel</button>
@@ -538,7 +587,13 @@
   .caption { display: block; padding: 0 8px; color: var(--muted); font-size: 12px; white-space: nowrap; }
   .buttons { display: flex; flex-wrap: wrap; gap: 2px; }
   .buttons button { min-height: 32px; padding: 0 8px; }
-  /* Without room for the labels, icons are left. The label then appears below the button that has the keyboard focus. */
+  /* Without room for the labels, icons are left, first in the zoom group, whose title explains them. The label then appears
+     below the button that has the keyboard focus. */
+  @media (max-width: 1420px) {
+    .zoom button { position: relative; }
+    .zoom .label { position: absolute; top: calc(100% + 6px); left: 0; z-index: 5; padding: 4px 8px; border-radius: 4px; background: var(--ink); color: var(--panel); white-space: nowrap; pointer-events: none; }
+    .zoom button:not(:focus-visible) > .label { width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
+  }
   @media (max-width: 1240px) {
     .buttons button { position: relative; }
     .label { position: absolute; top: calc(100% + 6px); left: 0; z-index: 5; padding: 4px 8px; border-radius: 4px; background: var(--ink); color: var(--panel); white-space: nowrap; pointer-events: none; }
@@ -572,5 +627,6 @@
   dialog { max-width: min(700px, 90vw); border: 0; border-radius: 8px; background: var(--panel); color: var(--ink); }
   table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
   th, td { text-align: left; padding: 4px 16px 4px 0; border-bottom: 1px solid var(--line); }
+  label { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-weight: 600; }
   .actions { display: flex; justify-content: flex-end; gap: 8px; }
 </style>

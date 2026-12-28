@@ -39,6 +39,7 @@
   <h3>Marker and photo location</h3>
   <dl>
     <dt><b>Assign to … photos</b></dt><dd>Moves the selected photos to the red marker.</dd>
+    <dt><b>Remove location</b></dt><dd>Takes the location out of the selected photos. See <a href="#remove">Remove the location</a>.</dd>
     <dt><b>Marker from photo</b></dt><dd>Puts the marker where the photo selected last was taken. Use it to copy a position, with its altitude, to other photos.</dd>
     <dt><b>Previous marker</b> and <b>Next marker</b></dt><dd>Move the red marker back and forth through the positions it had since you started the app. They do not change to another photo.</dd>
     <dt><b>Favorites</b></dt><dd>Opens your list of named places. See <a href="#favorites">Favorites</a>.</dd>
@@ -148,6 +149,25 @@
     <li>If you move a photo that has a view point, its direction follows. A direction without a view point, as phones store it, stays as it is.</li>
     <li>The switch <b>Selected direction</b> shows or hides what the photo selected last covers, in pink. <b>Other directions</b> does the same for the other photos, in blue.</li>
     <li>The width follows the focal length. If it is unknown, a 50 mm lens is assumed.</li>
+  </ul>
+</section>
+
+<section id="remove" title="Remove the location">
+  <p>You can take the location out of photos, for example before you pass them on.</p>
+  <ol>
+    <li>Select the photos.</li>
+    <li>Choose <b>Remove location</b> above the map. Nothing is written yet, and <b>Undo last change</b> takes it back.</li>
+    <li>Choose <b>Review and save</b>. The list shows what is removed. To keep city, country and other place names, untick <b>Remove place names too, such as city and country</b>.</li>
+    <li>Choose <b>Save</b>. The message at the bottom names files that still hold the location.</li>
+  </ol>
+  <p>Position, altitude, direction and all other GPS data are removed. If you assign a position before you save, the photo gets only that one.</p>
+  <h3>Where the location can remain</h3>
+  <ul>
+    <li>The kept original still holds it. Delete the files ending in <code>_original</code> before you pass on the folder. You cannot go back to the original after that.</li>
+    <li>RAW files are never written, so a location that the camera stored in them stays. Only the one in the XMP file next to them is removed.</li>
+    <li>XMP files that other programs put next to a JPEG or TIFF photo are not changed.</li>
+    <li>Some cameras store place names in a part of the file that the app cannot change.</li>
+    <li>Titles, descriptions, keywords and file names are not changed or checked. They may name a place, and the picture itself may show it.</li>
   </ul>
 </section>
 
