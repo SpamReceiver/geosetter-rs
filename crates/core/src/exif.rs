@@ -10,7 +10,14 @@ fn run(tool: &str, args: &[String]) -> Result<(String, String)> {
     if args.iter().any(|a| a.contains(['\n', '\r'])) {
         bail!("line break in ExifTool argument");
     }
-    let mut child = Command::new(tool)
+    let mut command = Command::new(tool);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // CREATE_NO_WINDOW: otherwise the desktop app flashes a console for every call.
+        command.creation_flags(0x0800_0000);
+    }
+    let mut child = command
         .args(["-charset", "filename=utf8", "-@", "-"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

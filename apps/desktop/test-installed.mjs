@@ -1,0 +1,108 @@
+// Drives the installed Windows app through its own window: open a folder, place a photo, save.
+// node test-installed.mjs <geosetter-desktop.exe> <folder with photo.jpg> <screenshot folder>
+import { execFileSync, spawn } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+
+const [exe, photos, shots] = process.argv.slice(2);
+const port = 9222;
+mkdirSync(shots, { recursive: true });
+
+const app = spawn(exe, {
+  env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` },
+});
+
+async function until(what, check, seconds = 60) {
+  let last;
+  for (const end = Date.now() + seconds * 1000; Date.now() < end; await sleep(500)) {
+    if (app.exitCode !== null) throw new Error(`the app ended with code ${app.exitCode}`);
+    try {
+      last = await check();
+      if (last) return last;
+    } catch (e) {
+      last = e;
+    }
+  }
+  throw new Error(`timed out: ${what} (${last})`);
+}
+
+try {
+  const page = await until('window', async () =>
+    (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === 'page'),
+  );
+  const socket = new WebSocket(page.webSocketDebuggerUrl);
+  await new Promise((ok, fail) => ((socket.onopen = ok), (socket.onerror = fail)));
+  const waiting = new Map();
+  let id = 0;
+  socket.onmessage = ({ data }) => {
+    const m = JSON.parse(data);
+    if (m.method) console.log('page:', JSON.stringify(m.params).slice(0, 400));
+    waiting.get(m.id)?.(m);
+  };
+  const send = async (method, params = {}) => {
+    const m = await new Promise((ok) => {
+      waiting.set(++id, ok);
+      socket.send(JSON.stringify({ id, method, params }));
+    });
+    if (m.error) throw new Error(m.error.message);
+    return m.result;
+  };
+  const run = async (expression) => {
+    const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description);
+    return r.result.value;
+  };
+  const shot = async (name) =>
+    writeFileSync(join(shots, name), Buffer.from((await send('Page.captureScreenshot')).data, 'base64'));
+  const click = (text) =>
+    until(`button ${text}`, () =>
+      run(`(() => { const b = [...document.querySelectorAll('button')].filter((b) => !b.disabled && b.innerText.trim().startsWith(${JSON.stringify(text)})).at(-1); b?.click(); return !!b; })()`),
+    );
+  const footer = () => run(`document.querySelector('footer p')?.innerText`);
+
+  await send('Log.enable');
+  await until('interface', () => run(`!!document.querySelector('.canvas')`));
+  // The folder dialog belongs to Windows, so answer it here. Everything else is the real app.
+  await run(`(() => { const real = window.fetch; window.fetch = (url, ...rest) =>
+    decodeURIComponent(String(url?.url ?? url)).includes('plugin:dialog|open')
+      ? Promise.resolve(new Response(${JSON.stringify(JSON.stringify(photos))}, { headers: { 'Content-Type': 'application/json', 'Tauri-Response': 'ok' } }))
+      : real(url, ...rest); })()`);
+
+  await click('Open folder');
+  await until('photo in the list', async () => {
+    if (await run(`!!document.querySelector('.photo')`)) return true;
+    throw new Error(await footer());
+  });
+  if (await run(`document.body.innerText.includes('Unreadable')`)) throw new Error('the photo is unreadable');
+
+  const tiles = await until('map tiles', () =>
+    run(`performance.getEntriesByType('resource').filter((r) => /openfreemap.*pbf/.test(r.name)).length`), 30,
+  ).catch((e) => e.message);
+  console.log('map tiles loaded:', tiles);
+  await sleep(3000);
+  await shot('1-opened.png');
+
+  await run(`document.querySelector('.photo').click()`);
+  const at = await run(`(() => { const r = document.querySelector('.canvas').getBoundingClientRect(); return { x: r.x + r.width / 3, y: r.y + r.height / 3 }; })()`);
+  for (const type of ['mousePressed', 'mouseReleased'])
+    await send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 });
+  await click('Assign to 1');
+  await shot('2-assigned.png');
+  await click('Review and save');
+  await click('Save');
+  await until('saved', async () => {
+    const text = await footer();
+    if (text === '1 saved.') return true;
+    throw new Error(text);
+  });
+  await shot('3-saved.png');
+
+  const tool = join(dirname(exe), 'exiftool', 'exiftool.exe');
+  const read = (file) => execFileSync(tool, ['-s', '-n', '-EXIF:GPSLatitude', '-EXIF:GPSLongitude', join(photos, file)], { encoding: 'utf8' }).trim();
+  console.log(`saved position:\n${read('photo.jpg')}`);
+  if (!read('photo.jpg') || read('photo.jpg') === read('photo.jpg_original')) throw new Error('the photo has no new position');
+  socket.close();
+} finally {
+  app.kill();
+}
