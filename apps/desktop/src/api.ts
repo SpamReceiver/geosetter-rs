@@ -29,8 +29,9 @@ export type Photo = {
 /** `rest` is the number of photos left to read after a stop. */
 export type Reading = { photos: Photo[]; rest: number };
 export type Aim = { degrees: number; view: LatLon; metres: number };
-/** What is null stays as it is in the photo. `remove` takes the old location out first, `all` with the names of places. */
-export type Change = { path: string; remove: 'gps' | 'all' | null; position: LatLon | null; ele: number | null; direction: Aim | null };
+/** What is null stays as it is in the photo. `remove` takes the old location out first, `all` with the names of places.
+    `texts` holds new values of editable fields; an empty list removes the field. */
+export type Change = { path: string; remove: 'gps' | 'all' | null; position: LatLon | null; ele: number | null; direction: Aim | null; texts: Record<string, string[]> };
 /** After a removal, `photo` is the photo as it is now and `left` names the files that still hold the location. */
 export type Saved = { path: string; error: string | null; photo: Photo | null; left: string[] };
 
@@ -66,8 +67,8 @@ export const stopReading = () => invoke<void>('stop_reading');
 export const thumbnail = (path: string) => invoke<string | null>('thumbnail', { path });
 /** The bytes of a JPEG; empty if the photo has no preview. */
 export const preview = (path: string) => invoke<ArrayBuffer>('preview', { path });
-/** Every tag of the photo by its ExifTool name, formatted for reading. */
-export const metadata = (path: string) => invoke<Record<string, string>>('metadata', { path });
+/** The values of every tag of the photo by its ExifTool name, formatted for reading. */
+export const metadata = (path: string) => invoke<Record<string, string[]>>('metadata', { path });
 export const save = (changes: Change[], onProgress: OnProgress) =>
   invoke<Saved[]>('save', { changes, progress: new Channel(onProgress) });
 export const loadTrack = (paths: string[]) => invoke<TrackPoint[]>('load_track', { paths });
