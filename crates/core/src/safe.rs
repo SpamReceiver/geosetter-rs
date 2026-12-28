@@ -2,7 +2,7 @@
 //!
 //! All work happens on a copy in the same folder. The copy only takes the
 //! place of the original after it has been checked and flushed to disk.
-use crate::attrs;
+use crate::attrs::{self, Dates};
 use anyhow::{bail, Context, Result};
 use std::ffi::OsString;
 use std::fs::{self, OpenOptions};
@@ -90,7 +90,7 @@ pub fn backup_path(path: &Path) -> Result<PathBuf> {
 
 /// Keeps the first original for good; later writes never replace it.
 /// Returns whether this call created the backup.
-fn back_up(path: &Path, meta: &fs::Metadata, content: &[u8]) -> Result<bool> {
+fn back_up(path: &Path, meta: &fs::Metadata, dates: &Dates, content: &[u8]) -> Result<bool> {
     let backup = backup_path(path)?;
     if backup.exists() {
         return Ok(false);
@@ -106,6 +106,7 @@ fn back_up(path: &Path, meta: &fs::Metadata, content: &[u8]) -> Result<bool> {
     patiently("create backup", || fs::copy(path, &tmp.0))?;
     attrs::carry_over(path, meta, &tmp.0)?;
     flush(&tmp.0)?;
+    dates.give(&tmp.0);
     if patiently("check backup", || fs::read(&tmp.0))? != content {
         bail!("backup differs from the original");
     }
@@ -165,7 +166,17 @@ fn install(tmp: Temp, path: &Path) -> Result<()> {
 }
 
 /// `edit` changes the copy and must return an error unless the copy is good.
-pub fn replace(path: &Path, edit: impl FnOnce(&Path) -> Result<()>) -> Result<()> {
+/// Returns whether the file has kept its dates.
+pub fn replace(path: &Path, edit: impl FnOnce(&Path) -> Result<()>) -> Result<bool> {
+    let dates = Dates::of(&fs::metadata(path)?)?;
+    replace_dated(path, &dates, edit)
+}
+
+fn replace_dated(
+    path: &Path,
+    dates: &Dates,
+    edit: impl FnOnce(&Path) -> Result<()>,
+) -> Result<bool> {
     if fs::symlink_metadata(path)?.is_symlink() {
         bail!("{} is a link; use the real file", path.display());
     }
@@ -184,10 +195,11 @@ pub fn replace(path: &Path, edit: impl FnOnce(&Path) -> Result<()>) -> Result<()
     let after = patiently("read working copy", || fs::read(&tmp.0))?;
     attrs::carry_over(path, &meta, &tmp.0)?;
     flush(&tmp.0)?;
+    let _ = dates.set(&tmp.0); // checked once the file is in its place
     if patiently("read original again", || fs::read(path))? != before {
         bail!("file was changed by another program; nothing written");
     }
-    let new_backup = back_up(path, &meta, &before)?;
+    let new_backup = back_up(path, &meta, dates, &before)?;
     if let Err(e) = install(tmp, path) {
         // Nothing was written, so a backup made just now is only a stray copy.
         if new_backup && fs::read(path).is_ok_and(|now| now == before) {
@@ -202,7 +214,7 @@ pub fn replace(path: &Path, edit: impl FnOnce(&Path) -> Result<()>) -> Result<()
             backup_path(path)?.display()
         );
     }
-    Ok(())
+    Ok(dates.give(path))
 }
 
 /// Creates a file that does not exist yet, complete or not at all.
@@ -262,7 +274,45 @@ mod tests {
             then(copy);
             Ok(())
         })
+        .map(drop)
         .map_err(|e| format!("{e:#}"))
+    }
+
+    /// Windows cannot store the first date it knows, much as some network drives refuse others.
+    #[test]
+    fn saves_even_if_the_dates_are_lost() {
+        let f = photo("dates");
+        let never = std::time::UNIX_EPOCH - Duration::from_secs(11_644_473_600);
+        let dates = Dates {
+            modified: never,
+            accessed: never,
+            created: never,
+        };
+        let kept = replace_dated(&f, &dates, |copy| Ok(fs::write(copy, "new")?));
+        assert!(!kept.unwrap());
+        assert_eq!(fs::read(&f).unwrap(), b"new");
+        assert_eq!(files(&f), ["a.jpg", "a.jpg_original"]);
+    }
+
+    /// Through the file sharing of Windows, which administrators can reach on their own computer.
+    #[test]
+    fn keeps_dates_on_a_network_drive() {
+        let f = photo("network");
+        let local = f.to_str().unwrap().to_owned();
+        let shared = PathBuf::from(format!(r"\\localhost\{}$\{}", &local[..1], &local[3..]));
+        if !shared.exists() {
+            eprintln!("skipped: this account cannot reach {}", shared.display());
+            return;
+        }
+        let before = fs::metadata(&shared).unwrap();
+        std::thread::sleep(Duration::from_secs(3)); // more than what counts as rounding
+        assert!(replace(&shared, |copy| Ok(fs::write(copy, "new")?)).unwrap());
+        for file in [shared.clone(), backup_path(&shared).unwrap()] {
+            let now = fs::metadata(file).unwrap();
+            assert_eq!(now.modified().unwrap(), before.modified().unwrap());
+            assert_eq!(now.created().unwrap(), before.created().unwrap());
+        }
+        assert_eq!(files(&f), ["a.jpg", "a.jpg_original"]);
     }
 
     /// Like a virus scanner that looks at every new file.

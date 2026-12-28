@@ -169,6 +169,8 @@ struct Pass {
 struct Saved {
     path: PathBuf,
     error: Option<String>,
+    /// Saved, but the drive did not keep the date of the file.
+    redated: bool,
     /// The photo as it is now, if a location was removed.
     photo: Option<Photo>,
     /// Names of the files that still hold the location which was removed.
@@ -419,7 +421,8 @@ fn metadata(path: PathBuf, opened: State<Opened>) -> Result<BTreeMap<String, Vec
     reading(|| exif::metadata(exiftool(), &path)).map_err(|e| format!("{e:#}"))
 }
 
-fn write(change: &Change) -> Result<(), String> {
+/// Returns whether the file has kept its dates.
+fn write(change: &Change) -> Result<bool, String> {
     let valid = |(lat, lon)| (-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lon);
     let places = [change.position, change.direction.as_ref().map(|d| d.view)];
     if !places.into_iter().flatten().all(valid) {
@@ -445,24 +448,31 @@ fn write(change: &Change) -> Result<(), String> {
         None,
         &change.texts,
     )
-    .map_err(|e| format!("{e:#}"))?;
-    Ok(())
+    .map(|done| done.dates_kept)
+    .map_err(|e| format!("{e:#}"))
 }
 
-fn save_one(change: &Change) -> Result<(Option<Photo>, Vec<String>), String> {
-    write(change)?;
+fn save_one(change: &Change) -> Result<Saved, String> {
+    let mut saved = Saved {
+        path: change.path.clone(),
+        error: None,
+        redated: !write(change)?,
+        photo: None,
+        left: Vec::new(),
+    };
     let Some(level) = change.remove else {
-        return Ok((None, Vec::new()));
+        return Ok(saved);
     };
     // A position that was assigned after the removal is not what was removed.
     let own = |file: &Path| change.position.is_some() && exif::written_to(&change.path, file);
-    let left = exif::location_left(exiftool(), &change.path, level.into())
+    saved.left = exif::location_left(exiftool(), &change.path, level.into())
         .map_err(|e| format!("{e:#}"))?
         .iter()
         .filter(|file| !own(file))
         .filter_map(|file| Some(file.file_name()?.to_string_lossy().into_owned()))
         .collect();
-    Ok((Some(read(change.path.clone())), left))
+    saved.photo = Some(read(change.path.clone()));
+    Ok(saved)
 }
 
 #[tauri::command(async)]
@@ -470,16 +480,13 @@ fn save(changes: Vec<Change>, progress: Channel<Progress>, opened: State<Opened>
     let never = || false;
     each(changes, to_window(progress), never, |c| {
         let done = known(&opened, &c.path).and_then(|()| writing(|| save_one(&c)));
-        let (error, (photo, left)) = match done {
-            Ok(found) => (None, found),
-            Err(e) => (Some(e), (None, Vec::new())),
-        };
-        Saved {
+        done.unwrap_or_else(|e| Saved {
             path: c.path,
-            error,
-            photo,
-            left,
-        }
+            error: Some(e),
+            redated: false,
+            photo: None,
+            left: Vec::new(),
+        })
     })
 }
 
