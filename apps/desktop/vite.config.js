@@ -5,5 +5,5 @@ export default defineConfig({
   plugins: [svelte()],
   clearScreen: false,
   server: { port: 1420, strictPort: true },
-  build: { chunkSizeWarningLimit: 1500 },
+  build: { chunkSizeWarningLimit: 1500, rolldownOptions: { input: ['index.html', 'photo.html'] } },
 });

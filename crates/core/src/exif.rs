@@ -672,19 +672,46 @@ fn texts(value: &RawValue) -> Vec<String> {
 }
 
 /// A JPEG of the photo that is large enough to look at: the file itself or, for other
-/// formats, the best preview that the camera embedded.
+/// formats, the largest JPEG that the camera embedded.
 pub fn preview(tool: &str, photo: &Path) -> Result<Option<Vec<u8>>> {
     let ext = photo.extension().and_then(|e| e.to_str()).unwrap_or("");
     if ext.eq_ignore_ascii_case("jpg") || ext.eq_ignore_ascii_case("jpeg") {
         return Ok(Some(std::fs::read(photo)?));
     }
-    for tag in ["JpgFromRaw", "PreviewImage", "OtherImage", "ThumbnailImage"] {
+    let tags: Vec<String> = EMBEDDED.iter().map(|t| format!("-{t}")).collect();
+    let mut wanted: Vec<&str> = tags.iter().map(String::as_str).collect();
+    wanted.push("-Orientation");
+    let v = read_json(tool, photo, &wanted)?;
+    for tag in by_size(&v) {
         if let Some(jpeg) = embedded(tool, photo, tag)? {
-            let v = read_json(tool, photo, &["-Orientation"])?;
             return Ok(Some(orient(jpeg, v["Orientation"].as_u64())));
         }
     }
     Ok(None)
+}
+
+/// Where cameras put JPEGs. Which one is the largest differs between them.
+const EMBEDDED: [&str; 5] = [
+    "JpgFromRaw",
+    "JpgFromRaw2",
+    "PreviewImage",
+    "OtherImage",
+    "ThumbnailImage",
+];
+
+/// The embedded images that the photo has, the largest first. Without `-b`, ExifTool tells
+/// only their size: `(Binary data 901 bytes, use -b option to extract)`.
+fn by_size(v: &Value) -> Vec<&'static str> {
+    let size = |tag: &str| -> Option<u64> {
+        let text = v[tag].as_str()?.strip_prefix("(Binary data ")?;
+        text.split(' ').next()?.parse().ok()
+    };
+    let mut found: Vec<_> = EMBEDDED
+        .iter()
+        .filter_map(|&t| Some((size(t)?, t)))
+        .collect();
+    found.sort_by_key(|&(size, _)| std::cmp::Reverse(size));
+    found.into_iter().map(|(_, tag)| tag).collect()
 }
 
 /// Embedded previews often leave the orientation to the file around them. This adds it to a
@@ -723,6 +750,15 @@ fn has_exif(jpeg: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prefers_the_largest_embedded_image() {
+        let data = |n| format!("(Binary data {n} bytes, use -b option to extract)");
+        let v = serde_json::json!({
+            "JpgFromRaw": data(400_000), "JpgFromRaw2": data(9_000_000), "ThumbnailImage": data(901),
+        });
+        assert_eq!(by_size(&v), ["JpgFromRaw2", "JpgFromRaw", "ThumbnailImage"]);
+    }
 
     #[test]
     fn capture_times_follow_the_zone() {

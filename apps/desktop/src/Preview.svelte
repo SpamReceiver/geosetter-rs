@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { preview } from './api';
+  import { preview, showPhoto } from './api';
   let { path, name }: { path: string; name: string } = $props();
   let src = $state('');
   let note = $state('');
@@ -27,15 +27,28 @@
       URL.revokeObjectURL(url);
     };
   });
+
+  async function popOut() {
+    try {
+      await showPhoto(path);
+    } catch (e) {
+      src = '';
+      note = String(e);
+    }
+  }
 </script>
 
-<div>
+<div
+  role="button" tabindex="0" aria-label="Open {name} in its own window" title="Double-click to zoom in its own window"
+  ondblclick={popOut} onkeydown={(e) => e.key === 'Enter' && !e.repeat && popOut()}
+>
   {#if src}<img {src} alt="Preview of {name}" onerror={() => { src = ''; note = 'The preview cannot be shown.'; }} />
   {:else}<p aria-live="polite">{note || 'Loading…'}</p>{/if}
 </div>
 
 <style>
-  div { height: 100%; box-sizing: border-box; padding: 0 12px 10px; display: grid; place-items: center; }
+  div { height: 100%; box-sizing: border-box; padding: 0 12px 10px; display: grid; place-items: center; cursor: zoom-in; user-select: none; }
+  div:focus-visible { outline: 3px solid var(--sel); outline-offset: -3px; }
   img { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
   p { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
   div, p { min-width: 0; min-height: 0; }
