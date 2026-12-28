@@ -9,7 +9,7 @@ The desktop app does need the internet for the map and the place search. This pa
 The app loads the map from the internet as soon as it starts, and again whenever you move or zoom the map or choose another map style.
 
 - The provider sees which part of the map you look at, your internet address, and the technical details that a web browser sends.
-- When you open a folder, the map moves to your photos. **The provider can therefore tell roughly where the photos were taken.** File names, pictures and exact coordinates are not sent.
+- When you open a folder, or the app opens the last one again at the start, the map moves to your photos. **The provider can therefore tell roughly where the photos were taken.** File names, pictures and exact coordinates are not sent.
 - Without a connection, the app still shows and saves photo positions, only without a background.
 
 | Map style | Provider |
@@ -29,4 +29,4 @@ The app shows its window with Microsoft Edge WebView2, a part of Windows. If it 
 
 ## What stays on your computer
 
-Favorites, the layout, the map style and the search service you entered are stored in the app's data folder, unencrypted. An own map address can contain a key.
+Favorites, the path of the last folder, the filter, the window size and layout, the map style and the search service you entered are stored in the app's data folder, unencrypted. An own map address can contain a key.
