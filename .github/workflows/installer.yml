@@ -46,6 +46,10 @@ jobs:
           if (Get-Command exiftool -ErrorAction SilentlyContinue) { throw "ExifTool is on the PATH; the test would prove nothing" }
           New-Item -ItemType Directory $photos | Out-Null
           Copy-Item crates/core/tests/data/photo.jpg $photos
+          # Runners are elevated, and there WebView2 takes the test's debugging port only from a machine policy.
+          $policy = "HKLM:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"
+          New-Item $policy -Force | Out-Null
+          Set-ItemProperty $policy "geosetter-desktop.exe" "--remote-debugging-port=9222"
           node apps/desktop/test-installed.mjs "$app\geosetter-desktop.exe" $photos screenshots
           if ($LASTEXITCODE) { throw "the installed app failed the test" }
           Start-Process "$app\uninstall.exe" -ArgumentList "/S" -Wait
