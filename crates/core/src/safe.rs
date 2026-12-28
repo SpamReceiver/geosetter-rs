@@ -197,24 +197,25 @@ fn as_private(file: &Path, old: &Descriptor) -> Result<bool> {
         .wider_than(&old.context("cannot read the access rights")?))
 }
 
-/// For drives that do not let `ReplaceFileW` carry over the access rights.
+/// Gives the finished copy the access rights of the original, unless it is as private anyway.
+/// `ReplaceFileW` does that too, but on some network drives it succeeds without having done it.
 #[cfg(windows)]
-fn swap_by_renaming(
-    new: &Path,
-    path: &Path,
-    backup: Option<&Path>,
-    rights: Option<&Descriptor>,
-) -> Result<()> {
-    if let Some(rights) = rights {
-        if !as_private(new, rights)? {
-            rights
-                .give(new)
-                .context("cannot keep who can open the file")?;
-            if !as_private(new, rights)? {
-                bail!("cannot keep who can open the file: the drive ignores access rights");
-            }
-        }
+fn keep_private(new: &Path, rights: &Descriptor) -> Result<()> {
+    if as_private(new, rights)? {
+        return Ok(());
     }
+    rights
+        .give(new)
+        .context("cannot keep who can open the file")?;
+    if !as_private(new, rights)? {
+        bail!("cannot keep who can open the file: the drive ignores access rights");
+    }
+    Ok(())
+}
+
+/// For drives where `ReplaceFileW` fails.
+#[cfg(windows)]
+fn swap_by_renaming(new: &Path, path: &Path, backup: Option<&Path>) -> Result<()> {
     let Some(backup) = backup else {
         return patiently("rename working copy", || fs::rename(new, path));
     };
@@ -238,6 +239,9 @@ fn install(new: Temp, path: &Path, old: &Original) -> Result<Vec<String>> {
         Err(e) if unsupported(&e) => Ok(None),
         found => found.map(Some),
     };
+    if let Ok(Some(rights)) = &rights {
+        keep_private(&new.0, rights)?;
+    }
     if let Err(e) = patiently("replace original", || swap(&new.0, path, backup)) {
         let gone = matches!(path.try_exists(), Ok(false));
         if gone {
@@ -253,7 +257,7 @@ fn install(new: Temp, path: &Path, old: &Original) -> Result<Vec<String>> {
             rights
                 .as_ref()
                 .map_err(|e| anyhow!("cannot read who can open the file: {e}"))
-                .and_then(|rights| swap_by_renaming(&new.0, path, backup, rights.as_ref()))
+                .and_then(|_| swap_by_renaming(&new.0, path, backup))
                 .with_context(|| format!("{e:#}"))?;
         }
     }

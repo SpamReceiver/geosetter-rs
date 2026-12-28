@@ -80,7 +80,7 @@ jobs:
           if ($LASTEXITCODE) { throw "no Linux" }
           wsl -d nas -u root -- bash -c "apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y samba"
           # In the foreground, because Linux ends together with its last window.
-          Start-Process wsl "-d nas -u root -- bash .github/samba.sh 4450 nas -F --debug-stdout" -NoNewWindow
+          Start-Process wsl "-d nas -u root -- bash .github/samba.sh 4450 nas -F --no-process-group --debug-stdout -d 1" -NoNewWindow
           for ($i = 0; -not (Test-NetConnection 127.0.0.1 -Port 4450 -InformationLevel Quiet) -and $i -lt 30; $i++) { Start-Sleep 1 }
           New-SmbMapping -LocalPath N: -RemotePath \\127.0.0.1\nas -UserName nas -Password test -TcpPort 4450
           New-Item -ItemType Directory N:\tmp

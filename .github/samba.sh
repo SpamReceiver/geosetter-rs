@@ -24,4 +24,5 @@ cat > /etc/samba/smb.conf <<CONF
 CONF
 printf 'test\ntest\n' | smbpasswd -a -s "$user"
 systemctl stop smbd 2>/dev/null || true
-smbd "${@:--D}"
+# In the foreground smbd ends when its input does, so it gets one that does not count.
+smbd "${@:--D}" </dev/null
