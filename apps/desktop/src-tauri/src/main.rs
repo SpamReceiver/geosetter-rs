@@ -7,6 +7,7 @@ mod thumb;
 use geosetter_core::{
     exif,
     location::Remove,
+    text::Texts,
     track::{self, Point},
 };
 use place::{Finder, Place};
@@ -111,6 +112,9 @@ struct Change {
     position: Option<(f64, f64)>,
     ele: Option<f64>,
     direction: Option<Aim>,
+    /// New texts and capture time; see `Texts`.
+    #[serde(default)]
+    texts: Texts,
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -410,7 +414,7 @@ fn viewed_photo(viewed: State<Viewed>) -> Result<Response, String> {
 }
 
 #[tauri::command(async)]
-fn metadata(path: PathBuf, opened: State<Opened>) -> Result<BTreeMap<String, String>, String> {
+fn metadata(path: PathBuf, opened: State<Opened>) -> Result<BTreeMap<String, Vec<String>>, String> {
     known(&opened, &path)?;
     reading(|| exif::metadata(exiftool(), &path)).map_err(|e| format!("{e:#}"))
 }
@@ -439,6 +443,7 @@ fn write(change: &Change) -> Result<(), String> {
         point.as_ref(),
         direction.as_ref(),
         None,
+        &change.texts,
     )
     .map_err(|e| format!("{e:#}"))?;
     Ok(())

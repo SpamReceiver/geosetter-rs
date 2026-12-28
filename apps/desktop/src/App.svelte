@@ -1,8 +1,29 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import ArrowLeftIcon from '@lucide/svelte/icons/arrow-left';
+  import ArrowRightIcon from '@lucide/svelte/icons/arrow-right';
+  import CircleQuestionMarkIcon from '@lucide/svelte/icons/circle-question-mark';
+  import CompassIcon from '@lucide/svelte/icons/compass';
+  import CrosshairIcon from '@lucide/svelte/icons/crosshair';
+  import FocusIcon from '@lucide/svelte/icons/focus';
+  import FolderOpenIcon from '@lucide/svelte/icons/folder-open';
+  import ImageIcon from '@lucide/svelte/icons/image';
+  import ImageUpIcon from '@lucide/svelte/icons/image-up';
+  import ImagesIcon from '@lucide/svelte/icons/images';
+  import LayersIcon from '@lucide/svelte/icons/layers';
+  import MapPinIcon from '@lucide/svelte/icons/map-pin';
+  import MapPinCheckIcon from '@lucide/svelte/icons/map-pin-check';
+  import MapPinOffIcon from '@lucide/svelte/icons/map-pin-off';
+  import MaximizeIcon from '@lucide/svelte/icons/maximize';
+  import RadarIcon from '@lucide/svelte/icons/radar';
+  import RouteIcon from '@lucide/svelte/icons/route';
+  import SaveIcon from '@lucide/svelte/icons/save';
+  import StarIcon from '@lucide/svelte/icons/star';
+  import TablePropertiesIcon from '@lucide/svelte/icons/table-properties';
+  import Undo2Icon from '@lucide/svelte/icons/undo-2';
   import { ask, folderReady, loadTrack, openFolder, pickFolder, pickTracks, readRest, save, stopReading, type LatLon, type Photo, type Place, type Progress, type TrackPoint } from './api';
   import { aim, formatDirection } from './geo';
-  import Areas from './Areas.svelte';
+  import Areas, { type Edit } from './Areas.svelte';
   import { layout } from './layout.svelte';
   import { session } from './session.svelte';
   import Favorites from './Favorites.svelte';
@@ -14,8 +35,9 @@
   import Thumb from './Thumb.svelte';
   import Divider from './Divider.svelte';
 
-  // `remove` takes the old location out, `at` is a new position, `view` a new view point.
-  type Pending = Record<string, { remove?: boolean; at?: LatLon; ele?: number | null; view?: LatLon }>;
+  // `remove` takes the old location out, `at` is a new position, `view` a new view point,
+  // `texts` the edited metadata fields.
+  type Pending = Record<string, { remove?: boolean; at?: LatLon; ele?: number | null; view?: LatLon; texts?: Record<string, Edit> }>;
 
   const READING = 'Reading photos…';
 
@@ -28,7 +50,7 @@
   let anchor = '';
   let pending = $state.raw<Pending>({});
   let past = $state.raw<Pending[]>([]);
-  // Every marker position so far, for Previous and Next. `ele` is set if it came from a photo.
+  // Every marker position so far, for Previous marker and Next marker. `ele` is set if it came from a photo.
   let trail = $state.raw<{ at: LatLon; ele: number | null }[]>([]);
   let step = $state(-1);
   let side = $state<number>();
@@ -57,9 +79,12 @@
       const view = change?.view ?? old.view;
       const ele = change?.ele ?? old.ele;
       // The view point stays where it is when the photo moves, so the direction follows.
-      const turned = change && at && view ? aim(at, view) : null;
+      const moved = !!(change?.remove || change?.at || change?.view);
+      const turned = moved && at && view ? aim(at, view) : null;
       const direction = turned?.degrees ?? old.direction;
-      return { ...p, at, view, ele, direction, magnetic: p.magnetic && !turned, turned, changed: !!change };
+      const texts = change?.texts ?? {};
+      const taken = texts.taken?.now ?? p.taken;
+      return { ...p, taken, at, view, ele, direction, magnetic: p.magnetic && !turned, turned, moved, texts, changed: !!change };
     }),
   );
   let focused = $derived(shown.find((p) => p.path === selected.at(-1)));
@@ -74,7 +99,7 @@
   let placed = $derived(shown.filter((p) => p.at && selected.includes(p.path)));
   // Selected photos with a location, saved or not. Without a position there can still be a place name.
   let located = $derived(
-    shown.filter((p) => selected.includes(p.path) && !p.error && (p.at || (!p.changed && (p.removable || p.fixed)))),
+    shown.filter((p) => selected.includes(p.path) && !p.error && (p.at || (!p.moved && (p.removable || p.fixed)))),
   );
   let removing = $derived(changes.filter((p) => pending[p.path].remove));
   let hint = $derived.by(() => {
@@ -96,7 +121,8 @@
         add('Direction', formatDirection(old.direction, old.magnetic), p.turned ? formatDirection(p.direction, false) : gone);
       }
       if (remove && p.places.length) add('Place names', p.places.join(', '), withPlaces ? gone : 'Kept');
-      if (!out.length) add('Other location data', 'Stored', gone);
+      if (remove && !out.length) add('Other location data', 'Stored', gone);
+      for (const { label, was, now } of Object.values(p.texts)) add(label, was || 'Not set', now || 'Removed');
       return out;
     }),
   );
@@ -238,7 +264,9 @@
     past = [...past, pending];
     const next = { ...pending };
     for (const { path, removable } of located) {
-      if (removable) next[path] = { remove: true };
+      const texts = next[path]?.texts;
+      if (removable) next[path] = { remove: true, texts };
+      else if (texts) next[path] = { texts };
       else delete next[path]; // only assigned, not saved
     }
     const stuck = located.filter((p) => p.fixed).map((p) => p.name);
@@ -249,6 +277,19 @@
   function setView(paths: string[], view: LatLon) {
     past = [...past, pending];
     pending = { ...pending, ...Object.fromEntries(paths.map((path) => [path, { ...pending[path], view }])) };
+    message = '';
+  }
+
+  function editText(path: string, id: string, edit: Edit) {
+    past = [...past, pending];
+    const { texts, ...others } = pending[path] ?? {};
+    const was = texts?.[id]?.was ?? edit.was;
+    const { [id]: _, ...rest } = texts ?? {};
+    // Typing the old text again is no change.
+    const now = edit.now === was ? rest : { ...rest, [id]: { ...edit, was } };
+    const next = { ...pending, [path]: { ...others, ...(Object.keys(now).length && { texts: now }) } };
+    if (!Object.keys(next[path]).length) delete next[path];
+    pending = next;
     message = '';
   }
 
@@ -296,7 +337,8 @@
 
   function openHelp() {
     const searching = document.activeElement?.closest('.search');
-    help = matching ? 'track' : styling ? 'style' : reviewing ? 'save' : searching ? 'search' : aiming ? 'direction' : 'start';
+    const reading = document.activeElement?.closest('[aria-label="Metadata"]');
+    help = matching ? 'track' : styling ? 'style' : reviewing ? 'save' : searching ? 'search' : aiming ? 'direction' : reading ? 'areas' : 'start';
   }
 
   function key(e: KeyboardEvent) {
@@ -331,7 +373,8 @@
         changes.map((p) => {
           const { at = null, ele = null } = pending[p.path];
           const remove = pending[p.path].remove ? (withPlaces ? 'all' : 'gps') : null;
-          return { path: p.path, remove, position: at, ele, direction: p.turned };
+          const texts = Object.fromEntries(Object.entries(p.texts).map(([id, t]) => [id, t.values]));
+          return { path: p.path, remove, position: at, ele, direction: p.turned, texts };
         }),
         report,
       );
@@ -341,8 +384,8 @@
       photos = photos.map((p) => {
         const now = written.get(p.path);
         if (!now) return p;
-        const { at: position, view, direction, magnetic, ele } = now;
-        return reread.get(p.path) ?? { ...p, position, view, direction, magnetic, ele, removable: true };
+        const { at: position, view, direction, magnetic, ele, taken } = now;
+        return reread.get(p.path) ?? { ...p, position, view, direction, magnetic, ele, taken, removable: p.removable || now.moved };
       });
       pending = Object.fromEntries(Object.entries(pending).filter(([path]) => !done.has(path)));
       past = [];
@@ -368,14 +411,78 @@
   <div class="work" inert={!!busy}>
   <header>
     <h1 title={folder}>{folder ? folder.split(/[\\/]/).filter(Boolean).at(-1) : 'geosetter-rs'}</h1>
-    <button aria-pressed={layout.shown.preview} onclick={() => (layout.shown.preview = !layout.shown.preview)}>Preview</button>
-    <button aria-pressed={layout.shown.metadata} onclick={() => (layout.shown.metadata = !layout.shown.metadata)}>Metadata</button>
-    <button disabled={!toMatch.length} onclick={openTrack}>
-      Match {selected.length ? `${toMatch.length} selected` : 'all'} to a track
+    <button disabled={!toMatch.length} title="Place photos by their capture time along a GPS track" onclick={openTrack}>
+      <RouteIcon size={16} />Match {selected.length ? `${toMatch.length} selected` : 'all'} to a track
     </button>
-    <button onclick={choose}>Open folder</button>
-    <button title="F1" onclick={openHelp}>Help</button>
+    <button title="Choose the folder with your photos" onclick={choose}><FolderOpenIcon size={16} />Open folder</button>
+    <button title="Explains what you are doing now (F1)" onclick={openHelp}><CircleQuestionMarkIcon size={16} />Help</button>
   </header>
+
+  <div class="toolbar" role="group" aria-label="Map and photos">
+    <div class="group" role="group" aria-labelledby="group-place">
+      <span class="caption" id="group-place">Marker and photo location</span>
+      <div class="buttons">
+        <button class="assign" disabled={!marker || !selected.length} title="Assign: move the selected photos to the red marker. Needs a marker and selected photos." onclick={assign}>
+          <MapPinCheckIcon size={16} />Assign to {selected.length} {selected.length === 1 ? 'photo' : 'photos'}
+        </button>
+          <button
+            disabled={!located.length} title="Remove location: take the location out of the selected photos. Needs selected photos that contain one."
+            onclick={removeLocation}
+          ><MapPinOffIcon size={16} /><span class="label">Remove location</span></button>
+        <button
+          disabled={!focused?.at} title="Marker from photo: put the red marker where the photo selected last was taken"
+          onclick={() => place(focused!.at!, focused!.ele)}
+        >
+          <ImageUpIcon size={16} /><span class="label">Marker from photo</span>
+        </button>
+        <button disabled={step <= 0} title="Previous marker: move the red marker back to where it was before" onclick={() => { step -= 1; showMarker = true; }}><ArrowLeftIcon size={16} /><span class="label">Previous marker</span></button>
+        <button disabled={step >= trail.length - 1} title="Next marker: move the red marker forward again, after Previous marker" onclick={() => { step += 1; showMarker = true; }}><ArrowRightIcon size={16} /><span class="label">Next marker</span></button>
+        <button
+          class="opens" aria-expanded={session.showFavorites} title="Favorites: open or close your list of saved places"
+          onclick={() => { session.showFavorites = !session.showFavorites; aiming = false; }}
+        ><StarIcon size={16} /><span class="label">Favorites</span></button>
+      </div>
+    </div>
+    <div class="group" role="group" aria-labelledby="group-direction">
+      <span class="caption" id="group-direction">Direction</span>
+      <div class="buttons">
+        <button
+          aria-pressed={aiming} disabled={!placed.length} title="Set direction: click on the map what the selected photos show. Needs selected photos with a position."
+          onclick={() => (aiming = !aiming)}
+        ><CrosshairIcon size={16} /><span class="label">Set direction</span></button>
+      </div>
+    </div>
+    <div class="group zoom" role="group" aria-labelledby="group-zoom">
+      <span class="caption" id="group-zoom">Quick zoom</span>
+      <div class="buttons">
+        <button title="Zoom to all: show all placed photos on the map" onclick={() => map.fit()}><MaximizeIcon size={16} /><span class="label">Zoom to all</span></button>
+        <button disabled={!selected.length} title="Zoom to selection: show the selected photos on the map" onclick={() => map.fit(selected)}><FocusIcon size={16} /><span class="label">Zoom to selection</span></button>
+      </div>
+    </div>
+    <div class="group" role="group" aria-labelledby="group-view">
+      <span class="caption" id="group-view">Show or hide</span>
+      <div class="buttons">
+        <button role="switch" aria-checked={showMarker} title="Marker: show or hide the red marker" onclick={() => (showMarker = !showMarker)}><MapPinIcon size={16} /><span class="label">Marker</span></button>
+        <button role="switch" aria-checked={session.showPhotos} title="Photo positions: show or hide the photos on the map" onclick={() => (session.showPhotos = !session.showPhotos)}><ImagesIcon size={16} /><span class="label">Photo positions</span></button>
+        <button
+          role="switch" aria-checked={session.showDirection} title="Selected direction: show or hide what the photo selected last covers, in pink"
+          onclick={() => (session.showDirection = !session.showDirection)}
+        ><CompassIcon size={16} /><span class="label">Selected direction</span></button>
+        <button
+          role="switch" aria-checked={session.showDirections} disabled={!session.showPhotos} title="Other directions: show or hide what the other photos cover, in blue. Needs Photo positions."
+          onclick={() => (session.showDirections = !session.showDirections)}
+        ><RadarIcon size={16} /><span class="label">Other directions</span></button>
+        <button role="switch" aria-checked={layout.shown.preview} title="Preview: show or hide the large picture of the photo selected last" onclick={() => (layout.shown.preview = !layout.shown.preview)}><ImageIcon size={16} /><span class="label">Preview</span></button>
+        <button role="switch" aria-checked={layout.shown.metadata} title="Metadata: show or hide the data stored in the photo selected last" onclick={() => (layout.shown.metadata = !layout.shown.metadata)}><TablePropertiesIcon size={16} /><span class="label">Metadata</span></button>
+      </div>
+    </div>
+    <div class="group" role="group" aria-labelledby="group-map">
+      <span class="caption" id="group-map">Map</span>
+      <div class="buttons">
+        <button title="Map style: choose how the map looks" onclick={() => (styling = true)}><LayersIcon size={16} /><span class="label">Map style</span></button>
+      </div>
+    </div>
+  </div>
 
   <aside aria-label="Photos" bind:this={list}>
     <p><strong>{photos.length} {rest ? `of ${photos.length + rest} ` : ''}photos</strong> <span>{selected.length} selected</span></p>
@@ -408,30 +515,7 @@
   <Divider bind:width={side} />
 
   <main>
-    <div class="toolbar" role="toolbar" aria-label="Map">
-      <button aria-pressed={showMarker} onclick={() => (showMarker = !showMarker)}>Marker</button>
-      <button class="assign" disabled={!marker || !selected.length} onclick={assign}>
-        Assign to {selected.length} {selected.length === 1 ? 'photo' : 'photos'}
-      </button>
-      <button disabled={!located.length} onclick={removeLocation}>Remove location</button>
-      <button disabled={!focused?.at} onclick={() => place(focused!.at!, focused!.ele)}>
-        Marker from photo
-      </button>
-      <button disabled={step <= 0} onclick={() => { step -= 1; showMarker = true; }}>Previous</button>
-      <button disabled={step >= trail.length - 1} onclick={() => { step += 1; showMarker = true; }}>Next</button>
-      <button aria-pressed={session.showFavorites} onclick={() => { session.showFavorites = !session.showFavorites; aiming = false; }}>Favorites</button>
-      <span class="gap"></span>
-      <button aria-pressed={session.showDirection} onclick={() => (session.showDirection = !session.showDirection)}>Direction</button>
-      <button aria-pressed={session.showDirections} disabled={!session.showPhotos} onclick={() => (session.showDirections = !session.showDirections)}>All directions</button>
-      <button aria-pressed={aiming} disabled={!placed.length} onclick={() => (aiming = !aiming)}>Set direction</button>
-      <span class="gap"></span>
-      <button aria-pressed={session.showPhotos} onclick={() => (session.showPhotos = !session.showPhotos)}>Photo positions</button>
-      <button onclick={() => map.fit()}>Zoom to all</button>
-      <button disabled={!selected.length} onclick={() => map.fit(selected)}>Zoom to selection</button>
-      <span class="gap"></span>
-      <button onclick={() => (styling = true)}>Map style</button>
-    </div>
-    <Areas photo={focused} {saves}>
+    <Areas photo={focused} {saves} onedit={editText}>
       <div class="canvas">
         <Map
           bind:this={map} photos={shown} {selected} {marker} showPhotos={session.showPhotos}
@@ -453,8 +537,8 @@
       <progress aria-label={busy} value={progress[0]} max={progress[1]}></progress>
     {/if}
     {#if busy === READING}<button class="stop" title="Esc" onclick={stop}>Stop</button>{/if}
-    <button disabled={!!busy || !past.length} onclick={undo}>Undo last change</button>
-    <button class="primary" disabled={!!busy || !changes.length} onclick={review}>Review and save</button>
+    <button disabled={!!busy || !past.length} title="Take back the last change that is not saved yet" onclick={undo}><Undo2Icon size={16} />Undo last change</button>
+    <button class="primary" disabled={!!busy || !changes.length} title="Check the list of changes, then write them to the photos" onclick={review}><SaveIcon size={16} />Review and save</button>
   </footer>
 </div>
 
@@ -501,7 +585,7 @@
     :global(:root) { --paper: #0f1d1a; --panel: #182925; --ink: #e4eee9; --muted: #a5bab2; --line: #35504a; --accent: #84d6ba; --on: #0b2a22; --warn: #4b3412; --warnink: #ffd394; --sel: #ff7dbb; }
   }
   :global(body) { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.4 system-ui, sans-serif; }
-  .app { display: grid; grid-template: 'head head head' auto 'side split main' minmax(0, 1fr) 'foot foot foot' auto / var(--side) 10px minmax(0, 1fr); height: 100vh; }
+  .app { display: grid; grid-template: 'head head head' auto 'tool tool tool' auto 'side split main' minmax(0, 1fr) 'foot foot foot' auto / var(--side) 10px minmax(0, 1fr); height: 100vh; }
   /* The locked part ignores the mouse, so the cursor of the app shows through. */
   .busy, .busy button:disabled { cursor: wait; }
   .work { display: contents; }
@@ -520,8 +604,23 @@
   .filter[aria-pressed='true'], .filter[aria-pressed='true']:hover { background: var(--accent); color: var(--on); }
   ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 10px; }
   main { grid-area: main; display: flex; flex-direction: column; min-width: 0; }
-  .toolbar { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 8px; background: var(--panel); }
-  .gap { width: 12px; }
+  .toolbar { grid-area: tool; display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 8px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  .group { padding: 2px 4px 4px; border: 1px solid var(--line); border-radius: 8px; }
+  .caption { display: block; padding: 0 8px; color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .buttons { display: flex; flex-wrap: wrap; gap: 2px; }
+  .buttons button { min-height: 32px; padding: 0 8px; }
+  /* Without room for the labels, icons are left, first in the zoom group, whose title explains them. The label then appears
+     below the button that has the keyboard focus. */
+  @media (max-width: 1420px) {
+    .zoom button { position: relative; }
+    .zoom .label { position: absolute; top: calc(100% + 6px); left: 0; z-index: 5; padding: 4px 8px; border-radius: 4px; background: var(--ink); color: var(--panel); white-space: nowrap; pointer-events: none; }
+    .zoom button:not(:focus-visible) > .label { width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
+  }
+  @media (max-width: 1240px) {
+    .buttons button { position: relative; }
+    .label { position: absolute; top: calc(100% + 6px); left: 0; z-index: 5; padding: 4px 8px; border-radius: 4px; background: var(--ink); color: var(--panel); white-space: nowrap; pointer-events: none; }
+    button:not(:focus-visible) > .label { width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
+  }
   .canvas { position: relative; flex: 1; }
   .hint { position: absolute; left: 10px; top: 66px; margin: 0; max-width: 70%; padding: 10px 14px; border-radius: 6px; background: var(--ink); color: var(--panel); font-weight: 600; pointer-events: none; }
   .hint:empty { display: none; }
@@ -529,8 +628,17 @@
   button:hover:not(:disabled) { background: var(--line); }
   button:disabled { opacity: 0.4; cursor: default; }
   button[aria-pressed='true'] { background: var(--line); }
+  header button, .buttons button, footer button { display: flex; align-items: center; gap: 6px; }
+  button :global(svg) { flex: none; }
+  /* Switches show their state, so that they do not look like actions. */
+  [role='switch'] { font-weight: 400; }
+  [role='switch']::before { content: ''; box-sizing: border-box; width: 26px; height: 14px; border: 1px solid var(--muted); border-radius: 7px; background: radial-gradient(circle at 6px 50%, var(--muted) 4px, transparent 4.5px); }
+  [role='switch'][aria-checked='true']::before { border-color: var(--accent); background: radial-gradient(circle at 18px 50%, var(--on) 4px, var(--accent) 4.5px); }
+  .opens::after { content: '▾' / ''; }
+  .opens[aria-expanded='true']::after { content: '▴' / ''; }
   button:focus-visible { outline: 3px solid var(--sel); outline-offset: 2px; }
   .assign, .assign:hover:not(:disabled) { background: var(--pin); color: #fff; }
+  .assign:disabled { background: var(--line); color: var(--ink); opacity: 0.6; }
   .primary, .primary:hover:not(:disabled) { background: var(--accent); color: var(--on); }
   li { min-width: 0; } /* Long file names must not widen a column and push photos out of the list. */
   .photo { -webkit-user-select: none; user-select: none; scroll-margin: 10px; display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 3px; text-align: left; font-weight: 400; font-size: 13px; }
@@ -540,7 +648,8 @@
   .warn { background: var(--warn); color: var(--warnink); border-radius: 3px; padding: 0 4px; align-self: start; }
   dialog { max-width: min(700px, 90vw); border: 0; border-radius: 8px; background: var(--panel); color: var(--ink); }
   table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
-  th, td { text-align: left; padding: 4px 16px 4px 0; border-bottom: 1px solid var(--line); }
+  td { white-space: pre-line; overflow-wrap: anywhere; }
+  th, td { text-align: left; vertical-align: top; padding: 4px 16px 4px 0; border-bottom: 1px solid var(--line); }
   label { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-weight: 600; }
   .actions { display: flex; justify-content: flex-end; gap: 8px; }
 </style>
