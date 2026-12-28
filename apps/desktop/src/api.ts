@@ -1,5 +1,5 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
-import { open } from '@tauri-apps/plugin-dialog';
+import { confirm, open } from '@tauri-apps/plugin-dialog';
 
 export type LatLon = [number, number];
 export type Photo = {
@@ -42,6 +42,8 @@ export async function pickTracks(): Promise<string[] | null> {
   const extensions = ['gpx', 'kml', 'json', 'geojson', 'csv'];
   return open({ multiple: true, filters: [{ name: 'GPS tracks', extensions }] });
 }
+/** Not `window.confirm`: Tauri replaces it with one that returns a promise, which always counts as yes. */
+export const ask = (question: string, okLabel: string) => confirm(question, { title: 'geosetter-rs', kind: 'warning', okLabel });
 export const openFolder = (folder: string, onProgress: OnProgress) =>
   invoke<Photo[]>('open_folder', { folder, progress: new Channel(onProgress) });
 export const thumbnail = (path: string) => invoke<string | null>('thumbnail', { path });

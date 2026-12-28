@@ -11,6 +11,7 @@ An independent project, not affiliated with or endorsed by GeoSetter. See [Ackno
 - Open a folder of JPEG, TIFF or RAW photos (DNG, CR2, CR3, NEF, ARW, ORF, RW2, RAF) and see them as upright thumbnails and as dots on the map.
 - Set a marker on the map, or take it from another photo, and assign it to all selected photos. Step back and forth through earlier marker positions.
 - Select a range of photos in the list with a click and a Shift-click.
+- Save the marker as a named favorite, and use it again in any folder. Favorites stay on your computer.
 - Click a photo on the map to select it and scroll the list to it.
 - List only the photos without a location.
 - See the last selected photo in a large preview with its metadata, and choose which fields appear. Metadata other than location and direction are only shown, not edited.
@@ -56,6 +57,8 @@ Requires Rust 1.89 or newer and [ExifTool](https://exiftool.org) (12.58 or newer
 ## Desktop app
 
 Open a folder, click the map to set the red marker, select photos, choose **Assign** and then **Review and save**.
+
+Choose **Favorites** to save the marker under a name. Clicking a favorite moves the marker and the map there, ready for **Assign**. A favorite keeps the altitude if the marker came from a photo that has one.
 
 Or place photos by their capture time: choose **Match all to a track** (or select some photos first) and pick GPX, KML, GeoJSON or CSV files.
 
