@@ -178,3 +178,85 @@ pub fn create(path: &Path, make: impl FnOnce(&Path) -> Result<()>) -> Result<()>
     fs::rename(&tmp.0, path)?;
     flush_folder(path)
 }
+
+/// Other programs, and ExifTool itself, open files in ways that stop everyone else on Windows.
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::time::Duration;
+
+    const SHARE_READ: u32 = 1;
+    const SHARE_WRITE: u32 = 2;
+
+    fn photo(test: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("geosetter-{test}-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("a.jpg");
+        fs::write(&file, "old").unwrap();
+        file
+    }
+
+    fn files(photo: &Path) -> Vec<String> {
+        let mut v: Vec<_> = fs::read_dir(photo.parent().unwrap())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        v.sort();
+        v
+    }
+
+    fn hold(file: &Path, share: u32) -> fs::File {
+        let mut options = OpenOptions::new();
+        options.read(true).share_mode(share).open(file).unwrap()
+    }
+
+    fn release_soon(held: fs::File) {
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(700));
+            drop(held);
+        });
+    }
+
+    fn save(photo: &Path, then: impl FnOnce(&Path)) -> std::result::Result<(), String> {
+        replace(photo, |copy| {
+            fs::write(copy, "new")?;
+            then(copy);
+            Ok(())
+        })
+        .map_err(|e| format!("{e:#}"))
+    }
+
+    /// Like a virus scanner that looks at every new file.
+    #[test]
+    fn waits_for_a_scan_of_the_working_copy() {
+        let f = photo("scan");
+        assert_eq!(
+            save(&f, |copy| release_soon(hold(copy, SHARE_READ))),
+            Ok(())
+        );
+        assert_eq!(fs::read(&f).unwrap(), b"new");
+        assert_eq!(files(&f), ["a.jpg", "a.jpg_original"]);
+    }
+
+    /// ExifTool reads with these rights, for example for the metadata area.
+    #[test]
+    fn waits_for_a_reader_of_the_photo() {
+        let f = photo("reader");
+        release_soon(hold(&f, SHARE_READ | SHARE_WRITE));
+        assert_eq!(save(&f, |_| ()), Ok(()));
+        assert_eq!(fs::read(&f).unwrap(), b"new");
+        assert_eq!(files(&f), ["a.jpg", "a.jpg_original"]);
+    }
+
+    #[test]
+    fn photo_that_stays_open_is_left_as_it_was() {
+        let f = photo("open");
+        let held = hold(&f, SHARE_READ | SHARE_WRITE);
+        let error = save(&f, |_| ()).unwrap_err();
+        drop(held);
+        assert_eq!(fs::read(&f).unwrap(), b"old");
+        assert_eq!(files(&f), ["a.jpg"], "{error}");
+        assert!(error.contains("another program"), "{error}");
+    }
+}
