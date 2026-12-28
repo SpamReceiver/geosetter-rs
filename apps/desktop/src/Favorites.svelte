@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ask, type LatLon } from './api';
-  import { favorites, type Favorite } from './favorites.svelte';
+  import { favorites, type Favorite } from './places.svelte';
 
   type Props = {
     /** The position to save, or null if there is no marker. */
