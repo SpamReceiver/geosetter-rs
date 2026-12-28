@@ -17,6 +17,7 @@ An independent project, not affiliated with or endorsed by GeoSetter. See [Ackno
 - Click a photo on the map to select it and scroll the list to it.
 - List only the photos without a location.
 - See the last selected photo in a large preview with its metadata, and choose which fields appear.
+- Double-click the preview to open the photo in its own window, for example on a second screen, and zoom and pan in full detail.
 - Edit capture time, title, description, keywords, artist and copyright by double-clicking them. A pencil marks these fields; the others are only shown.
 - Choose the map style: streets, light, dark, topographic, satellite, or an own style or tile address. The choice is remembered.
 - Find the buttons in groups: marker and photo location, direction, quick zoom, show or hide, and map. Icons and mouse-over texts explain them, and switches that only change the view look different from actions.
@@ -110,6 +111,8 @@ Double-click a metadata field with a pencil to edit it for the photo shown, or c
 - The capture time keeps its UTC offset. Copies of it change along. Matching to a track uses the new time at once.
 - For RAW files, the text goes to the XMP sidecar. A text stored in the RAW file itself can be replaced there, but not removed.
 - Keyword hierarchies of other programs are not changed.
+
+Double-click the preview to open the photo in its own window. Zoom with the mouse wheel or the buttons, drag to pan, and double-click to switch between the whole photo and its actual size. JPEG and TIFF photos show every detail; RAW files show the largest JPEG embedded in them. The window does not keep the file in use, so saving still works.
 
 To find a spot, type a place, an address or coordinates into the field on the map. Choosing a result moves the map and sets the marker.
 

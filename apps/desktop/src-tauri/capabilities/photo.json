@@ -1,0 +1,5 @@
+{
+  "identifier": "photo",
+  "windows": ["photo"],
+  "permissions": ["core:window:allow-close"]
+}

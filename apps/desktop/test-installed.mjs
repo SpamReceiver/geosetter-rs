@@ -1,4 +1,4 @@
-// Drives the installed Windows app through its own window: open a folder, place a photo, save, start again.
+// Drives the installed Windows app through its own window: open a folder, place a photo, open it in its own window, save, start again.
 // node test-installed.mjs <geosetter-desktop.exe> <folder with photo.jpg> <screenshot folder>
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -34,10 +34,11 @@ let socket;
 let id = 0;
 const waiting = new Map();
 
-async function connect() {
-  const page = await until('window', async () =>
-    (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === 'page'),
-  );
+const pages = async () => (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).filter((t) => t.type === 'page');
+const isViewer = (page) => page.url.endsWith('/photo.html');
+
+async function connect(viewer = false) {
+  const page = await until('window', async () => (await pages()).find((p) => isViewer(p) === viewer));
   socket = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise((ok, fail) => ((socket.onopen = ok), (socket.onerror = fail)));
   waiting.clear();
@@ -113,6 +114,25 @@ try {
     await send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 });
   await click('Assign to 1');
   await shot('2-assigned.png');
+
+  // The photo window stays open while the photo is saved, which Windows refuses if the file is in use.
+  const preview = await until('preview', () =>
+    run(`(() => { const i = document.querySelector('section[aria-label=Preview] img'); if (!i?.naturalWidth) return null; const r = i.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`),
+  );
+  for (const clickCount of [1, 2])
+    for (const type of ['mousePressed', 'mouseReleased'])
+      await send('Input.dispatchMouseEvent', { type, ...preview, button: 'left', clickCount });
+  await until('photo window', async () => (await pages()).some(isViewer));
+  socket.close();
+  await connect(true);
+  await until('photo in its window', () => run(`!!document.querySelector('img')?.naturalWidth && !!document.querySelector('.bar')`));
+  const width = () => run(`document.querySelector('img').getBoundingClientRect().width`);
+  const fitted = await width();
+  await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 200, y: 200, deltaX: 0, deltaY: -240 });
+  await until('zoom', async () => (await width()) > fitted * 1.2);
+  await shot('photo-window.png');
+  socket.close();
+  await connect();
   await click('Review and save');
   await click('Save');
   await until('saved', async () => {
@@ -121,6 +141,7 @@ try {
     throw new Error(text);
   });
   await shot('3-saved.png');
+  if (!(await pages()).some(isViewer)) throw new Error('the photo window is gone');
 
   const tool = join(dirname(exe), 'exiftool', 'exiftool.exe');
   const read = (file) => execFileSync(tool, ['-s', '-n', '-EXIF:GPSLatitude', '-EXIF:GPSLongitude', join(photos, file)], { encoding: 'utf8' }).trim();
@@ -132,8 +153,20 @@ try {
   await sleep(1000);
   socket.close();
   const ended = once(app, 'exit');
-  execFileSync('taskkill', ['/PID', String(app.pid)]);
-  await Promise.race([ended, sleep(20000).then(() => Promise.reject(new Error('the app did not close')))]);
+  // Only the main window is closed; the photo window must follow. `taskkill` would pick either of them.
+  execFileSync('powershell', ['-NoProfile', '-Command', `
+    $api = Add-Type -PassThru -Name Api -Namespace Test -MemberDefinition '
+      [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string type, string title);
+      [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);'
+    $window = $api::FindWindow([NullString]::Value, 'geosetter-rs')
+    if ($window -eq [IntPtr]::Zero) { throw 'no main window' }
+    if (-not $api::PostMessage($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)) { throw 'cannot close the main window' }
+  `], { stdio: 'inherit' });
+  await Promise.race([ended, sleep(20000)]);
+  if (app.exitCode === null) {
+    const open = await pages().then((all) => all.map((p) => p.url), String);
+    throw new Error(`the app did not close; still open: ${open}`);
+  }
   await sleep(3000); // the browser part of the app ends a little later
   app = start();
   await connect();

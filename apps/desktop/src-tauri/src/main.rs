@@ -20,7 +20,7 @@ use std::sync::{
 };
 use tauri::{
     ipc::{Channel, Response},
-    State,
+    AppHandle, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
 use tauri_plugin_window_state::StateFlags;
 
@@ -52,6 +52,13 @@ struct Rest(Mutex<Vec<PathBuf>>);
 /// Set while the user wants the reading to stop.
 #[derive(Default)]
 struct Stop(AtomicBool);
+
+/// The photo in the photo window.
+#[derive(Default)]
+struct Viewed(Mutex<PathBuf>);
+
+/// Label of the photo window; also in capabilities/photo.json.
+const VIEWER: &str = "photo";
 
 /// Reading a photo keeps Windows from replacing it, so saving waits until nothing is read.
 /// Readers share the lock; it guards files, not data, so a panic elsewhere does not matter.
@@ -196,11 +203,7 @@ fn list(folder: &Path) -> std::io::Result<Vec<PathBuf>> {
 }
 
 fn read(path: PathBuf) -> Photo {
-    let name = path
-        .file_name()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .into_owned();
+    let name = file_name(&path);
     match exif::read_info(exiftool(), &path) {
         Ok(i) => Photo {
             path,
@@ -355,6 +358,58 @@ fn thumbnail(path: PathBuf, opened: State<Opened>) -> Result<Option<String>, Str
 fn preview(path: PathBuf, opened: State<Opened>) -> Result<Response, String> {
     known(&opened, &path)?;
     let jpeg = reading(|| exif::preview(exiftool(), &path)).map_err(|e| format!("{e:#}"))?;
+    Ok(Response::new(jpeg.unwrap_or_default()))
+}
+
+fn file_name(path: &Path) -> String {
+    let name = path.file_name().unwrap_or_default();
+    name.to_string_lossy().into_owned()
+}
+
+/// Shows a photo in the photo window, which is opened if needed.
+/// Async, because opening a window from a command that blocks the main thread hangs on Windows.
+#[tauri::command(async)]
+fn show_photo(
+    path: PathBuf,
+    app: AppHandle,
+    opened: State<Opened>,
+    viewed: State<Viewed>,
+) -> Result<(), String> {
+    known(&opened, &path)?;
+    let title = file_name(&path);
+    // Held until the window exists, so that two quick calls do not both open it.
+    let mut viewed = viewed.0.lock().map_err(|e| e.to_string())?;
+    *viewed = path;
+    let show = |window: WebviewWindow| {
+        window.set_title(&title)?;
+        window.reload()?; // the page asks for the photo when it starts
+        window.unminimize()?;
+        window.set_focus()
+    };
+    match app.get_webview_window(VIEWER) {
+        Some(window) => show(window),
+        None => WebviewWindowBuilder::new(&app, VIEWER, WebviewUrl::App("photo.html".into()))
+            .title(&title)
+            .inner_size(1100.0, 760.0)
+            .min_inner_size(360.0, 280.0)
+            .build()
+            .map(drop),
+    }
+    .map_err(|e| format!("cannot open the photo window: {e}"))
+}
+
+/// The name of the photo in the photo window.
+#[tauri::command(async)]
+fn viewed_name(viewed: State<Viewed>) -> Result<String, String> {
+    Ok(file_name(&viewed.0.lock().map_err(|e| e.to_string())?))
+}
+
+/// The bytes of a JPEG in the best quality there is; none if nothing in the photo can be shown.
+/// They stay in memory, so an open window does not keep the file in use.
+#[tauri::command(async)]
+fn viewed_photo(viewed: State<Viewed>) -> Result<Response, String> {
+    let path = viewed.0.lock().map_err(|e| e.to_string())?.clone();
+    let jpeg = reading(|| thumb::full(exiftool(), &path)).map_err(|e| format!("{e:#}"))?;
     Ok(Response::new(jpeg.unwrap_or_default()))
 }
 
@@ -519,6 +574,15 @@ fn main() {
         .manage(Stop::default())
         .manage(Track::default())
         .manage(Finder::default())
+        .manage(Viewed::default())
+        .on_window_event(|window, event| {
+            // Without the main window, the photo window would keep the app running.
+            if window.label() == "main" && matches!(event, WindowEvent::Destroyed) {
+                if let Some(viewer) = window.get_webview_window(VIEWER) {
+                    let _ = viewer.close();
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             folder_ready,
             open_folder,
@@ -526,6 +590,9 @@ fn main() {
             stop_reading,
             thumbnail,
             preview,
+            show_photo,
+            viewed_name,
+            viewed_photo,
             metadata,
             save,
             load_track,

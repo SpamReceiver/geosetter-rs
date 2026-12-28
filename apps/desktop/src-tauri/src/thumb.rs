@@ -1,4 +1,4 @@
-//! Small upright versions of photos for the list.
+//! Upright pictures of photos: small ones for the list, and full ones for the photo window.
 use anyhow::Result;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use geosetter_core::exif;
@@ -54,14 +54,33 @@ pub fn jpeg(tool: &str, photo: &Path) -> Result<Option<String>> {
         image = image.thumbnail(SIZE, SIZE);
     }
     turn(&mut image, small.orientation, small.size);
+    Ok(Some(STANDARD.encode(encode(&image, profile, 85)?)))
+}
+
+/// A JPEG with all the detail that can be shown, or `None` if there is nothing to show.
+/// A window cannot show TIFF, so that is converted. RAW files give the largest JPEG inside them.
+pub fn full(tool: &str, photo: &Path) -> Result<Option<Vec<u8>>> {
+    let ext = photo.extension().and_then(|e| e.to_str()).unwrap_or("");
+    if ["tif", "tiff"].iter().any(|t| ext.eq_ignore_ascii_case(t)) {
+        if let Some(Picture { mut image, profile }) = ImageReader::open(photo).ok().and_then(decode)
+        {
+            let about = exif::thumbnail(tool, photo)?;
+            turn(&mut image, about.orientation, about.size);
+            return encode(&image, profile, 95).map(Some);
+        }
+    }
+    exif::preview(tool, photo)
+}
+
+fn encode(image: &DynamicImage, profile: Option<Vec<u8>>, quality: u8) -> Result<Vec<u8>> {
     let mut out = Vec::new();
-    let mut encoder = JpegEncoder::new_with_quality(&mut out, 85);
+    let mut encoder = JpegEncoder::new_with_quality(&mut out, quality);
     if let Some(profile) = profile {
         // Colours are slightly off without it, which is better than no preview.
         let _ = encoder.set_icc_profile(profile);
     }
     image.to_rgb8().write_with_encoder(encoder)?;
-    Ok(Some(STANDARD.encode(out)))
+    Ok(out)
 }
 
 /// Many cameras pad the embedded thumbnail with black bars to 4:3. Cuts them off, but only
@@ -137,6 +156,17 @@ mod tests {
         assert_eq!(size(Some(6), (3000.0, 4000.0)), (160, 120));
         assert_eq!(size(Some(1), (4000.0, 3000.0)), (160, 120));
         assert_eq!(size(None, (4000.0, 3000.0)), (160, 120));
+    }
+
+    /// Needs ExifTool on the PATH.
+    #[test]
+    fn shows_a_tiff_in_full_size() {
+        let file = std::env::temp_dir().join(format!("geosetter-full-{}.tif", std::process::id()));
+        RgbImage::new(1500, 1000).save(&file).unwrap();
+        let found = full("exiftool", &file).unwrap().unwrap();
+        std::fs::remove_file(&file).unwrap();
+        let shown = decode(ImageReader::new(Cursor::new(found))).unwrap();
+        assert_eq!(shown.image.dimensions(), (1500, 1000));
     }
 
     /// Needs ExifTool on the PATH.
