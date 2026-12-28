@@ -1,1 +1,55 @@
 # geosetter-rs
+
+Cross-platform photo geotagging in Rust. Early prototype: core library and command line tool.
+
+An independent project, not affiliated with or endorsed by GeoSetter. See [Acknowledgements](#acknowledgements).
+
+Requires Rust 1.89 or newer and [ExifTool](https://exiftool.org) (12.58 or newer, preferably the current production release).
+
+    cargo test
+    cargo run -- --track walk.gpx --offset +02:00 photo.jpg           # preview
+    cargo run -- --track walk.gpx --offset +02:00 --write photo.jpg   # write
+    cargo run -- --track log.csv --delimiter ";" --time-col Zeit --lat-col Breite --lon-col Laenge photo.jpg
+
+- Track times need `Z` or a UTC offset.
+- KML: only timed `gx:Track` data. GeoJSON: `properties.time` (Point) or `properties.coordTimes` (LineString).
+- JPEG and TIFF receive the position themselves; other files get an XMP sidecar and are never written.
+
+## How files are written
+
+The original is never opened for writing:
+
+1. Copy the file within its folder and let ExifTool edit the copy.
+2. Check the copy: new values read back, image data unchanged (hash), no other tag lost or altered.
+3. Carry over dates, permissions, owner and extended attributes; flush to disk.
+4. Keep the first original as `<name>_original`. Later writes never replace it.
+5. Stop if another program changed the photo meanwhile; otherwise swap the copy in.
+
+Any error or ExifTool warning stops the write and leaves the photo as it was.
+
+- Creation date: kept on Windows and macOS. Linux has no way to set it, so there the photo gets a new one; the `_original` file keeps the old one.
+- The modification date is kept too. Backup tools that compare only dates and not sizes may miss the change.
+- After a crash or power cut, a hidden `.geosetter-rs-<number>-new-<name>` file may remain. If the photo is there, delete it.
+
+## Releasing
+
+Every push to `main` and every pull request is formatted, linted and tested on Windows, Ubuntu and macOS.
+
+1. Set the version in `Cargo.toml`, run `cargo check` to update `Cargo.lock`, and merge to `main`.
+2. Tag that commit: `git tag v0.1.0 && git push origin v0.1.0`
+3. The release workflow repeats all checks, builds the command line tool for each system and creates a **draft** release with checksums and build provenance.
+4. Try the files, then publish the draft on GitHub.
+
+To check a download: `gh attestation verify <file> --repo <owner>/<repo>`
+
+The files are not code-signed yet, so Windows and macOS will show a warning.
+
+## Acknowledgements
+
+This project is inspired by [GeoSetter](https://geosetter.de), the Windows freeware for geotagging photos created by Friedemann Schmidt. Its features and workflows are the model for this one. Thank you, Friedemann, for creating GeoSetter and making it freely available.
+
+geosetter-rs is written from scratch and contains no GeoSetter code. GeoSetter is © Friedemann Schmidt.
+
+## Licence
+
+Apache 2.0. ExifTool is a separate program under its own licence.
