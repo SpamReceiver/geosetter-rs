@@ -60,8 +60,11 @@ fn main() -> Result<()> {
             let mut line = format!("{:.6}, {:.6}", p.lat, p.lon);
             if a.write {
                 let offset = a.offset.as_deref().filter(|_| used_offset);
-                let file = exif::write_position(&a.exiftool, photo, &p, offset)?;
-                line += &format!(" -> {}", file.display());
+                let done = exif::write_position(&a.exiftool, photo, &p, offset)?;
+                line += &format!(" -> {}", done.file.display());
+                if !done.dates_kept {
+                    line += " (the drive did not keep the file date)";
+                }
             }
             Ok(line)
         })();

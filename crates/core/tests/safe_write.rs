@@ -39,7 +39,8 @@ fn files(photo: &Path) -> Vec<String> {
 }
 
 fn write(photo: &Path) {
-    write_position("exiftool", photo, &P, Some("+02:00")).unwrap();
+    let done = write_position("exiftool", photo, &P, Some("+02:00")).unwrap();
+    assert!(done.dates_kept);
 }
 
 #[test]
@@ -204,7 +205,7 @@ fn reads_position_and_direction_from_the_sidecar() {
         view: (-33.6, -70.0),
         metres: 12_345.0,
     };
-    let file = exif::write(
+    let done = exif::write(
         "exiftool",
         &raw,
         None,
@@ -214,7 +215,7 @@ fn reads_position_and_direction_from_the_sidecar() {
         &Texts::new(),
     )
     .unwrap();
-    assert_eq!(file, raw.with_extension("xmp"));
+    assert_eq!(done.file, raw.with_extension("xmp"));
     assert_eq!(fs::read(&raw).unwrap(), original);
     let info = exif::read_info("exiftool", &raw).unwrap();
     assert_eq!(info.position, Some((P.lat, P.lon)));

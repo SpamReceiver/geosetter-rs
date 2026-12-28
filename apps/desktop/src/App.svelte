@@ -365,6 +365,13 @@
     return parts.length ? ` The location is still in: ${parts.join(', ')}.` : '';
   }
 
+  /** Says which files have a new file date, because the drive did not keep the old one. */
+  function redated(paths: string[]) {
+    if (!paths.length) return '';
+    const which = paths.length === 1 ? paths[0].split(/[\\/]/).at(-1) : `${paths.length} photos`;
+    return ` The drive did not keep the file date of ${which}. The photo data is complete.`;
+  }
+
   async function write() {
     busy = 'Saving…';
     dialog?.close();
@@ -394,6 +401,7 @@
       message = failed.length
         ? `${done.size} saved, ${failed.length} not saved: ${failed.map((f) => `${f.path}: ${f.error}`).join('; ')}`
         : `${done.size} saved.`;
+      message += redated(results.filter((r) => r.redated).map((r) => r.path));
       message += remains(results.flatMap((r) => r.left));
     } catch (e) {
       message = String(e);

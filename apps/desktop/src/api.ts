@@ -33,7 +33,7 @@ export type Aim = { degrees: number; view: LatLon; metres: number };
     `texts` holds new values of editable fields; an empty list removes the field. */
 export type Change = { path: string; remove: 'gps' | 'all' | null; position: LatLon | null; ele: number | null; direction: Aim | null; texts: Record<string, string[]> };
 /** After a removal, `photo` is the photo as it is now and `left` names the files that still hold the location. */
-export type Saved = { path: string; error: string | null; photo: Photo | null; left: string[] };
+export type Saved = { path: string; error: string | null; redated: boolean; photo: Photo | null; left: string[] };
 
 /** Unix seconds, latitude, longitude, altitude. */
 export type TrackPoint = [number, number, number, number | null];
