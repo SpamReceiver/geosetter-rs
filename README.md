@@ -29,7 +29,21 @@ Or place photos by their capture time: choose **Match all to a track** (or selec
 
 Map tiles come from [OpenFreeMap](https://openfreemap.org) and need a network connection.
 
-Needs Node 22 or newer, ExifTool on the `PATH` and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/). No installers yet.
+### Windows installer
+
+It installs for the current user, needs no administrator rights and brings its own ExifTool. There is no release yet: open the newest [Windows installer run](../../actions/workflows/installer.yml) and download the artifact (needs a GitHub login). The installer is not code-signed, so Windows warns before it starts.
+
+To build it on Windows:
+
+    cd apps/desktop
+    npm ci
+    npm run installer
+
+The ExifTool version and checksum are pinned in `apps/desktop/get-exiftool.mjs`. The download site removes old versions after a while; then update both.
+
+### From source
+
+Needs Node 22 or newer, ExifTool on the `PATH` and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/).
 
     cd apps/desktop
     npm ci
@@ -59,7 +73,7 @@ Every push to `main` and every pull request is formatted, linted and tested on W
 
 1. Set the version in `Cargo.toml`, run `cargo check` to update `Cargo.lock`, and merge to `main`.
 2. Tag that commit: `git tag v0.1.0 && git push origin v0.1.0`
-3. The release workflow repeats all checks, builds the command line tool for each system and creates a **draft** release with checksums and build provenance.
+3. The release workflow repeats all checks, builds the command line tool for each system and the Windows installer, and creates a **draft** release with checksums and build provenance.
 4. Try the files, then publish the draft on GitHub.
 
 To check a download: `gh attestation verify <file> --repo <owner>/<repo>`
@@ -74,4 +88,4 @@ geosetter-rs is written from scratch and contains no GeoSetter code. GeoSetter i
 
 ## Licence
 
-Apache 2.0. ExifTool is a separate program under its own licence.
+Apache 2.0. ExifTool is a separate program under its own licence; the Windows installer includes it unchanged, with its licence files.
