@@ -1,0 +1,119 @@
+<!-- The built-in help. Each section is a topic. Write the names of buttons as <b>, exactly as the app shows them:
+     check-help.mjs reports names that no longer exist and buttons that no topic mentions. -->
+
+<section id="start" title="First steps">
+  <p>geosetter-rs records where your photos were taken.</p>
+  <ol>
+    <li>Choose <b>Open folder</b>. The photos appear in the list. Subfolders are not included.</li>
+    <li>Click the map where a photo was taken. A red marker appears.</li>
+    <li>Select one or more photos in the list.</li>
+    <li>Choose <b>Assign to … photos</b>. The photos move to the marker, but nothing is written yet.</li>
+    <li>Choose <b>Review and save</b>, check the list and choose <b>Save</b>.</li>
+  </ol>
+  <p>If you recorded a GPS track, the app can place the photos by their capture time. See <a href="#track">Match photos to a track</a>.</p>
+  <p>Press <kbd>F1</kbd> anywhere to open the help for what you are doing.</p>
+</section>
+
+<section id="list" title="Photo list">
+  <ul>
+    <li>Click a photo to select it. Hold <kbd>Ctrl</kbd>, <kbd>Cmd</kbd> or <kbd>Shift</kbd> and click to add or remove single photos.</li>
+    <li><b>Only without location</b> hides photos that already have a position. Selected photos stay listed, and the map still shows all photos.</li>
+    <li>Clicking a photo on the map selects it and scrolls the list to it.</li>
+    <li>Drag the bar between the list and the map to resize them. Double-click it to reset.</li>
+  </ul>
+  <h3>Labels under a photo</h3>
+  <dl>
+    <dt><b>Not placed</b></dt><dd>The photo has no position.</dd>
+    <dt><b>Changed</b></dt><dd>There are changes that you have not saved.</dd>
+    <dt><b>Unreadable</b></dt><dd>The file could not be read. Point at the label to see why.</dd>
+  </dl>
+</section>
+
+<section id="map" title="Map and marker">
+  <p>The red marker is the position that <b>Assign to … photos</b> gives to the selected photos. Click the map to set it, or drag it.</p>
+  <dl>
+    <dt><b>Marker</b></dt><dd>Shows or hides the red marker.</dd>
+    <dt><b>Marker from photo</b></dt><dd>Puts the marker where the photo selected last was taken. Use it to copy a position, with its altitude, to other photos.</dd>
+    <dt><b>Previous</b> and <b>Next</b></dt><dd>Go through the marker positions you have used.</dd>
+    <dt><b>Photo positions</b></dt><dd>Shows or hides the photos on the map.</dd>
+    <dt><b>Zoom to all</b> and <b>Zoom to selection</b></dt><dd>Show all placed photos, or only the selected ones.</dd>
+  </dl>
+  <p>The map background needs an internet connection. Without one, you still see photos, marker and tracks.</p>
+</section>
+
+<section id="track" title="Match photos to a track">
+  <p>If you carried a GPS logger or a phone that recorded your way, photos can be placed by their capture time.</p>
+  <ol>
+    <li>Select the photos, or select none to use all of them.</li>
+    <li>Choose <b>Match … to a track</b> at the top and pick one or more GPX, KML, GeoJSON or CSV files.</li>
+    <li>Choose the <b>Camera time zone</b> if the app asks for it. It asks only if photos did not store one.</li>
+    <li>Check on the map that the photos sit where you took them.</li>
+    <li>Choose <b>Set …</b>, then <b>Review and save</b> in the main window.</li>
+  </ol>
+  <h3>If the camera clock was wrong</h3>
+  <ul>
+    <li>Move the slider, or choose <b>−1 min</b> and <b>+1 min</b>, until the photos sit right. <b>Reset</b> removes the correction.</li>
+    <li>Or choose <b>Use a reference photo</b>. Pick it under <b>Reference photo</b>. Then click the track where it was taken, or enter the time that a clock in the photo shows under <b>Correct time, in the camera time zone</b> and choose <b>Use this time</b>. <b>Cancel reference</b> goes back.</li>
+  </ul>
+  <h3>Which photos are placed</h3>
+  <ul>
+    <li>Photos outside the track or in a long gap stay as they are. <b>Fill gaps in the track up to</b> sets how long a gap may be.</li>
+    <li>Photos that already have a position keep it, unless you tick <b>Replace the position of … already placed</b>.</li>
+    <li>Position and altitude are written. The capture time in the photo is not corrected.</li>
+  </ul>
+  <h3>Track files</h3>
+  <ul>
+    <li>Track points need a time. In a KML file, only tracks with times are used.</li>
+    <li>CSV files need a first line that names the time, latitude and longitude columns. Times need <code>Z</code> or a UTC offset such as <code>+02:00</code>.</li>
+  </ul>
+</section>
+
+<section id="direction" title="Camera direction">
+  <p>You can record what a photo looks at, not only where it was taken.</p>
+  <ol>
+    <li>Select photos that have a position.</li>
+    <li>Choose <b>Set direction</b>.</li>
+    <li>Click what you photographed. Each photo gets its own angle to that point. Press <kbd>Esc</kbd> to stop without setting it.</li>
+  </ol>
+  <ul>
+    <li>Drag the round view point to correct the direction. Hold <kbd>Alt</kbd> to keep the angle and change only the distance.</li>
+    <li>If you move a photo that has a view point, its direction follows. A direction without a view point, as phones store it, stays as it is.</li>
+    <li><b>Direction</b> shows or hides what the photo selected last covers, in pink. <b>All directions</b> does the same for the other photos, in blue.</li>
+    <li>The width follows the focal length. If it is unknown, a 50 mm lens is assumed.</li>
+  </ul>
+</section>
+
+<section id="areas" title="Preview and metadata">
+  <p>Two areas show the photo you selected last. <b>Preview</b> and <b>Metadata</b> at the top show or hide them.</p>
+  <ul>
+    <li>The buttons in the title of each area do the following: <b>Move below the map</b>, <b>Move to the right of the map</b>, <b>Swap the two areas</b> and <b>Hide</b>.</li>
+    <li>Drag the edge of an area to resize it. Double-click the edge to reset it. The layout is remembered.</li>
+    <li><b>Fields</b> chooses which metadata you see. They cannot be edited here.</li>
+    <li>RAW and TIFF files show the preview that the camera stored in them, if there is one.</li>
+  </ul>
+</section>
+
+<section id="save" title="Save and undo">
+  <p>Changes are written only when you choose <b>Review and save</b> and then <b>Save</b>. Before that, <b>Undo last change</b> takes back one step at a time. After saving, there is nothing left to undo.</p>
+  <h3>Where the data goes</h3>
+  <ul>
+    <li>JPEG and TIFF photos receive the data themselves.</li>
+    <li>RAW photos are never written. Their data goes to an XMP file with the same name next to the photo.</li>
+  </ul>
+  <h3>How your photos are protected</h3>
+  <ul>
+    <li>The app changes a copy, checks it and only then puts it in place of the photo. If anything goes wrong, the photo stays as it was.</li>
+    <li>The first original stays in the folder with <code>_original</code> added to its name. To go back to it, delete the changed file and remove <code>_original</code> from the name.</li>
+  </ul>
+</section>
+
+<section id="problems" title="If something does not work">
+  <dl>
+    <dt>The folder shows no photos</dt><dd>The app lists JPEG, TIFF, DNG, CR2, CR3, NEF, ARW, ORF, RW2 and RAF files directly in the folder. Subfolders are not included.</dd>
+    <dt>The app says that it cannot start ExifTool</dt><dd>The Windows installer brings ExifTool with it. On other systems, install it from exiftool.org and open the folder again.</dd>
+    <dt>The map stays empty</dt><dd>Check the internet connection. The background comes from tiles.openfreemap.org.</dd>
+    <dt>Some photos were not saved</dt><dd>The message at the bottom names each photo and the reason. These photos were not changed. Your changes to them are kept, so you can save again.</dd>
+    <dt>A track places no photos</dt><dd>Check the camera time zone first, then the camera clock. The lines below the timeline show the times of the track and of the photos.</dd>
+    <dt>A photo shows “No preview”</dt><dd>The file contains no picture that the app can show. You can still place it.</dd>
+  </dl>
+</section>

@@ -29,6 +29,10 @@ An independent project, not affiliated with or endorsed by GeoSetter. See [Ackno
 - The desktop app lists every change for review before it writes, can undo unsaved changes and shows progress. The command line tool only previews unless told to write.
 - JPEG and TIFF are changed through a checked copy, and the first original is kept. RAW files are never written; their data goes to an XMP sidecar. See [How files are written](#how-files-are-written).
 
+**Built-in help** (desktop app)
+
+- Choose **Help** or press F1 for searchable help that opens at the topic for the current step. It works without a network connection.
+
 **Platforms**
 
 - Windows: an installer that includes ExifTool. macOS and Linux: build from source.
@@ -92,6 +96,8 @@ Needs Node 22 or newer, ExifTool on the `PATH` and the [Tauri prerequisites](htt
     cd apps/desktop
     npm ci
     npm run tauri dev
+
+The built-in help is `src/help.html`. `npm run check` fails if a button or field is missing from it, or if it names one that no longer exists.
 
 Run `npm run build` here once before using `cargo` on the whole workspace.
 

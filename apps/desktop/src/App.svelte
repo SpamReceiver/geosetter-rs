@@ -3,6 +3,7 @@
   import { aim, formatDirection } from './geo';
   import Areas from './Areas.svelte';
   import { layout } from './layout.svelte';
+  import Help from './Help.svelte';
   import Map from './Map.svelte';
   import Match from './Match.svelte';
   import Thumb from './Thumb.svelte';
@@ -30,6 +31,7 @@
   let progress = $state.raw<Progress | null>(null);
   let message = $state('');
   let reviewing = $state(false);
+  let help = $state(''); // the open help topic
   let matching = $state.raw<{ track: TrackPoint[]; names: string } | null>(null);
   let saves = $state(0);
   let map: Map;
@@ -191,6 +193,17 @@
     past = past.slice(0, -1);
   }
 
+  function openHelp() {
+    help = matching ? 'track' : reviewing ? 'save' : aiming ? 'direction' : 'start';
+  }
+
+  function key(e: KeyboardEvent) {
+    if (e.key === 'Escape') aiming = false;
+    if (e.key !== 'F1') return;
+    e.preventDefault();
+    if (!help) openHelp();
+  }
+
   async function review() {
     reviewing = true;
     requestAnimationFrame(() => dialog?.showModal());
@@ -231,7 +244,7 @@
   }
 </script>
 
-<svelte:window onkeydown={(e) => e.key === 'Escape' && (aiming = false)} />
+<svelte:window onkeydown={key} />
 
 <div class="app" inert={!!busy} style:--side="{side}px">
   <header>
@@ -242,6 +255,7 @@
       Match {selected.length ? `${toMatch.length} selected` : 'all'} to a track
     </button>
     <button onclick={choose}>Open folder</button>
+    <button title="F1" onclick={openHelp}>Help</button>
   </header>
 
   <aside aria-label="Photos" bind:this={list}>
@@ -316,7 +330,11 @@
 </div>
 
 {#if matching}
-  <Match photos={toMatch} {...matching} onapply={applyMatch} onclose={() => (matching = null)} />
+  <Match photos={toMatch} {...matching} onapply={applyMatch} onhelp={openHelp} onclose={() => (matching = null)} />
+{/if}
+
+{#if help}
+  <Help bind:topic={help} onclose={() => (help = '')} />
 {/if}
 
 {#if reviewing}
