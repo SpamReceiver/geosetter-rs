@@ -176,8 +176,22 @@
   <ul>
     <li>The buttons in the title of each area do the following: <b>Move below the map</b>, <b>Move to the right of the map</b>, <b>Swap the two areas</b> and <b>Hide</b>.</li>
     <li>Drag the edge of an area to resize it. Double-click the edge to reset it. The layout is remembered.</li>
-    <li><b>Fields</b> chooses which metadata you see. They cannot be edited here.</li>
+    <li><b>Fields</b> chooses which metadata you see. A pencil marks the fields that you can edit.</li>
     <li>RAW and TIFF files show the preview that the camera stored in them, if there is one.</li>
+  </ul>
+  <h3>Edit metadata</h3>
+  <p>You can edit <b>Taken</b>, <b>Title</b>, <b>Description</b>, <b>Keywords</b>, <b>Artist</b> and <b>Copyright</b>. If one is missing, tick it under <b>Fields</b>.</p>
+  <ol>
+    <li>Double-click the text, or click the pencil next to it.</li>
+    <li>Type the new text. Press <kbd>Enter</kbd> or click elsewhere to keep it, or <kbd>Esc</kbd> to drop it. An empty text removes the field.</li>
+    <li>Choose <b>Review and save</b>. Until then nothing is written, and <b>Undo last change</b> takes the edit back.</li>
+  </ol>
+  <ul>
+    <li>An edit changes only the photo shown, even if several are selected.</li>
+    <li>Separate keywords with commas, or with semicolons if a keyword contains a comma. Separate several artists with semicolons. In a description, <kbd>Shift</kbd>+<kbd>Enter</kbd> starts a new line.</li>
+    <li><b>Taken</b> is the local time where the photo was taken, like <code>2026:05:31 14:30:00</code>. It cannot be removed. The time zone in the photo stays. <a href="#track">Matching to a track</a> uses the new time at once, but a position that you already set does not move.</li>
+    <li>Other copies of the text in the photo change along. Keyword hierarchies of other programs do not.</li>
+    <li>For RAW photos the text goes to the XMP file next to them. A text that is stored in the RAW file itself can be replaced, but not removed.</li>
   </ul>
 </section>
 
