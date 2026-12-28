@@ -27,7 +27,7 @@ An independent project, not affiliated with or endorsed by GeoSetter. See [Ackno
 **Save safely**
 
 - The desktop app lists every change for review before it writes, can undo unsaved changes and shows progress. The command line tool only previews unless told to write.
-- JPEG and TIFF are changed through a checked copy, and the first original is kept. RAW files are never written; their data goes to an XMP sidecar. See [How files are written](#how-files-are-written).
+- JPEG and TIFF are changed through a checked copy, and the first original is kept. Saving waits briefly if another program has the photo open. RAW files are never written; their data goes to an XMP sidecar. See [How files are written](#how-files-are-written).
 
 **Platforms**
 
@@ -105,11 +105,11 @@ The original is never opened for writing:
 4. Keep the first original as `<name>_original`. Later writes never replace it.
 5. Stop if another program changed the photo meanwhile; otherwise swap the copy in.
 
-Any error or ExifTool warning stops the write and leaves the photo as it was.
+Any error or ExifTool warning stops the write and leaves the photo as it was. On Windows, a file that another program has open is tried again for up to 10 seconds before that.
 
 - Creation date: kept on Windows and macOS. Linux has no way to set it, so there the photo gets a new one; the `_original` file keeps the old one.
 - The modification date is kept too. Backup tools that compare only dates and not sizes may miss the change.
-- After a crash or power cut, a hidden `.geosetter-rs-<number>-new-<name>` file may remain. If the photo is there, delete it.
+- After a crash or power cut, or if another program kept it open, a `.geosetter-rs-<number>-new-<name>` or `-backup-` file may remain. If the photo is there, delete it.
 
 ## Releasing
 

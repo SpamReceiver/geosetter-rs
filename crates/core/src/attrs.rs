@@ -7,12 +7,15 @@
 //! | permissions | ACL, by `ReplaceFileW` | mode | mode, ACL |
 //! | owner, group | `ReplaceFileW` | yes | yes |
 //! | tags, streams | by `fs::copy` | extended attributes | extended attributes |
+use crate::safe;
 use anyhow::{bail, Context, Result};
 use std::fs::{self, File, FileTimes, Metadata};
 use std::path::Path;
 
 fn open(path: &Path) -> Result<File> {
-    Ok(File::options().write(true).open(path)?)
+    safe::patiently("open to set file dates", || {
+        File::options().write(true).open(path)
+    })
 }
 
 /// Applies the attributes of `from` to `to` and checks that they arrived.
