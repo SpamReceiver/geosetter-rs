@@ -15,6 +15,7 @@
   let step = $state(-1);
   let showMarker = $state(true);
   let showPhotos = $state(true);
+  let onlyUnplaced = $state(false);
   let busy = $state('');
   let message = $state('');
   let reviewing = $state(false);
@@ -26,6 +27,10 @@
   );
   let focused = $derived(shown.find((p) => p.path === selected.at(-1)));
   let marker = $derived(showMarker && step >= 0 ? trail[step].at : null);
+  // Unreadable photos are left out, as they cannot be placed.
+  let unplaced = $derived(new Set(shown.filter((p) => !p.at && !p.error).map((p) => p.path)));
+  // Selected photos stay listed, so that Assign never changes a photo out of sight.
+  let listed = $derived(new Set(onlyUnplaced ? [...unplaced, ...selected] : shown.map((p) => p.path)));
   let changes = $derived(shown.filter((p) => p.changed));
 
   const format = (at: LatLon | null) => (at ? `${at[0].toFixed(5)}, ${at[1].toFixed(5)}` : 'Not set');
@@ -50,6 +55,11 @@
     } finally {
       busy = '';
     }
+  }
+
+  function toggleUnplaced() {
+    onlyUnplaced = !onlyUnplaced;
+    if (onlyUnplaced) selected = selected.filter((path) => unplaced.has(path));
   }
 
   function pick(path: string, more: boolean) {
@@ -115,9 +125,14 @@
 
   <aside aria-label="Photos">
     <p><strong>{photos.length} photos</strong> <span>{selected.length} selected</span></p>
+    <button class="filter" aria-pressed={onlyUnplaced} disabled={!photos.length} onclick={toggleUnplaced}>
+      Only without location ({unplaced.size})
+    </button>
+    {#if photos.length && !listed.size}<p>No photos without a location.</p>{/if}
     <ul>
       {#each shown as p (p.path)}
-        <li>
+        <!-- Hidden rather than removed, so that previews are not loaded again. -->
+        <li hidden={!listed.has(p.path)}>
           <button
             class="photo"
             aria-pressed={selected.includes(p.path)}
@@ -203,6 +218,8 @@
   aside { grid-area: side; overflow: auto; background: var(--panel); padding: 0 12px; }
   aside p { display: flex; justify-content: space-between; }
   aside p span { color: var(--muted); }
+  .filter { width: 100%; margin-bottom: 12px; border: 1px solid var(--muted); }
+  .filter[aria-pressed='true'], .filter[aria-pressed='true']:hover { background: var(--accent); color: var(--on); }
   ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   main { grid-area: main; display: flex; flex-direction: column; min-width: 0; }
   .toolbar { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 8px; background: var(--panel); }
