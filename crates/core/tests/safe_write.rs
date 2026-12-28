@@ -1,6 +1,8 @@
 //! These tests need ExifTool 12.58 or newer on the PATH.
 use geosetter_core::{
-    exif::{self, thumbnail, write_position, Direction},
+    exif::{self, location_left, thumbnail, write_position, Direction},
+    location::Remove,
+    text::Texts,
     track::Point,
 };
 use std::fs::{self, FileTimes};
@@ -181,7 +183,7 @@ fn writes_the_direction_and_nothing_else() {
         view: (-33.5, -70.123456),
         metres: 5560.4,
     };
-    exif::write("exiftool", &f, None, Some(&d), None).unwrap();
+    exif::write("exiftool", &f, None, None, Some(&d), None, &Texts::new()).unwrap();
     let after = exif::read_info("exiftool", &f).unwrap();
     assert_eq!(after.direction, Some(0.0));
     assert!(!after.magnetic);
@@ -202,7 +204,16 @@ fn reads_position_and_direction_from_the_sidecar() {
         view: (-33.6, -70.0),
         metres: 12_345.0,
     };
-    let file = exif::write("exiftool", &raw, Some(&P), Some(&d), None).unwrap();
+    let file = exif::write(
+        "exiftool",
+        &raw,
+        None,
+        Some(&P),
+        Some(&d),
+        None,
+        &Texts::new(),
+    )
+    .unwrap();
     assert_eq!(file, raw.with_extension("xmp"));
     assert_eq!(fs::read(&raw).unwrap(), original);
     let info = exif::read_info("exiftool", &raw).unwrap();
@@ -216,4 +227,267 @@ fn thumbnail_comes_with_the_shape_of_the_photo() {
     let found = thumbnail("exiftool", &photo("thumbnail")).unwrap();
     assert!(found.jpeg.unwrap().starts_with("/9j/"));
     assert_eq!(found.size, Some((160.0, 120.0)));
+}
+
+fn exiftool(args: &[&str], file: &Path) {
+    let status = std::process::Command::new("exiftool")
+        .args(["-q", "-n", "-overwrite_original"])
+        .args(args)
+        .arg(file)
+        .status();
+    assert!(status.unwrap().success());
+}
+
+/// Every kind of location that ExifTool can write.
+const EVERYWHERE: [&str; 14] = [
+    "-GPSLatitude=50",
+    "-GPSLatitudeRef=N",
+    "-GPSLongitude=7",
+    "-GPSLongitudeRef=E",
+    "-GPSAreaInformation=Bonn",
+    "-XMP:GPSLatitude=50",
+    "-XMP-drone-dji:GpsLatitude=50",
+    "-XMP-drone-dji:AbsoluteAltitude=+5",
+    "-XMP-iptcExt:LocationCreated={City=Bonn,GPSLatitude=50}",
+    "-XMP-iptcCore:Location=Markt",
+    "-XMP-iptcCore:CountryCode=DE",
+    "-XMP-photoshop:State=NRW",
+    "-IPTC:Country-PrimaryLocationName=Deutschland",
+    "-IPTC:ContentLocationName=Markt",
+];
+
+fn remove(photo: &Path, level: Remove) {
+    exif::write(
+        "exiftool",
+        photo,
+        Some(level),
+        None,
+        None,
+        None,
+        &Texts::new(),
+    )
+    .unwrap();
+}
+
+#[test]
+fn removes_every_location_and_nothing_else() {
+    let f = photo("remove");
+    exiftool(&EVERYWHERE, &f);
+    let before = exif::read_info("exiftool", &f).unwrap();
+    assert!(before.removable && !before.fixed);
+    assert!(before.places.contains(&"Köln".to_owned()) && before.places.contains(&"Markt".into()));
+    remove(&f, Remove::GpsAndPlaces);
+    let after = exif::read_info("exiftool", &f).unwrap();
+    assert_eq!((after.position, after.removable), (None, false));
+    assert_eq!(after.places, [""; 0]);
+    let tags = exif::metadata("exiftool", &f).unwrap();
+    assert_eq!(tags["Keywords"], ["Straße", "Meer"]);
+    assert_eq!(tags["Model"], ["Camera"]);
+    // The original still has it, and that must be known.
+    let original = f.with_file_name("photo 1.jpg_original");
+    let left = || location_left("exiftool", &f, Remove::GpsAndPlaces).unwrap();
+    assert_eq!(left(), std::slice::from_ref(&original));
+    fs::remove_file(original).unwrap();
+    assert_eq!(left(), [""; 0].map(PathBuf::from));
+    // Nothing is left to remove, so nothing is written.
+    remove(&f, Remove::GpsAndPlaces);
+    assert_eq!(files(&f), ["photo 1.jpg"]);
+}
+
+/// ExifTool then drops the blocks that held the location, with their standard entries.
+#[test]
+fn removes_a_location_that_is_all_there_is() {
+    let f = photo("remove all");
+    exiftool(&["-all="], &f);
+    exiftool(
+        &["-GPSLatitude=50", "-GPSLatitudeRef=N", "-IPTC:City=Bonn"],
+        &f,
+    );
+    assert!(exif::metadata("exiftool", &f)
+        .unwrap()
+        .contains_key("YCbCrPositioning"));
+    remove(&f, Remove::GpsAndPlaces);
+    assert!(!exif::read_info("exiftool", &f).unwrap().removable);
+}
+
+#[test]
+fn keeps_place_names_if_asked() {
+    let f = photo("remove gps");
+    exiftool(&EVERYWHERE, &f);
+    remove(&f, Remove::Gps);
+    let after = exif::read_info("exiftool", &f).unwrap();
+    assert_eq!(after.position, None);
+    assert!(after.places.contains(&"Köln".to_owned()));
+    assert!(after.places.contains(&"Bonn".to_owned()));
+}
+
+#[test]
+fn a_new_position_can_replace_the_whole_location() {
+    let f = photo("remove and write");
+    exiftool(&EVERYWHERE, &f);
+    let p = Point { ele: None, ..P };
+    let all = Some(Remove::GpsAndPlaces);
+    exif::write("exiftool", &f, all, Some(&p), None, None, &Texts::new()).unwrap();
+    let after = exif::read_info("exiftool", &f).unwrap();
+    let (lat, lon) = after.position.unwrap();
+    assert!((lat - P.lat).abs() < 1e-6 && (lon - P.lon).abs() < 1e-6);
+    assert_eq!((after.ele, after.places.len()), (None, 0));
+}
+
+#[test]
+fn raw_files_keep_their_own_location() {
+    let jpg = photo("remove raw");
+    exiftool(&["-GPSLatitude=50", "-GPSLatitudeRef=N"], &jpg);
+    let raw = jpg.with_extension("nef");
+    fs::rename(&jpg, &raw).unwrap();
+    let original = fs::read(&raw).unwrap();
+    // Without a sidecar there is nothing to change, and none is created.
+    remove(&raw, Remove::GpsAndPlaces);
+    assert_eq!(files(&raw), ["photo 1.nef"]);
+    exif::write("exiftool", &raw, None, Some(&P), None, None, &Texts::new()).unwrap();
+    let info = exif::read_info("exiftool", &raw).unwrap();
+    assert!(info.removable && info.fixed);
+    remove(&raw, Remove::GpsAndPlaces);
+    let info = exif::read_info("exiftool", &raw).unwrap();
+    assert!(!info.removable && info.fixed);
+    assert_eq!(fs::read(&raw).unwrap(), original);
+    let left = location_left("exiftool", &raw, Remove::GpsAndPlaces).unwrap();
+    assert_eq!(
+        left,
+        [raw.clone(), raw.with_file_name("photo 1.xmp_original")]
+    );
+    // A new sidecar starts with what the RAW file holds, except for the removed location.
+    let sidecar = raw.with_extension("xmp");
+    fs::remove_file(&sidecar).unwrap();
+    let all = Some(Remove::GpsAndPlaces);
+    exif::write("exiftool", &raw, all, Some(&P), None, None, &Texts::new()).unwrap();
+    let info = exif::read_info("exiftool", &sidecar).unwrap();
+    assert_eq!(info.position, Some((P.lat, P.lon)));
+    assert_eq!(info.places, [""; 0]);
+}
+
+#[test]
+fn finds_a_location_in_other_sidecars() {
+    let f = photo("other sidecars");
+    remove(&f, Remove::GpsAndPlaces);
+    fs::remove_file(f.with_file_name("photo 1.jpg_original")).unwrap();
+    for name in ["photo 1.xmp", "photo 1.jpg.xmp"] {
+        exiftool(&["-XMP:City=Bonn"], &f.with_file_name(name));
+    }
+    let left = location_left("exiftool", &f, Remove::GpsAndPlaces).unwrap();
+    let left: Vec<_> = left.iter().map(|p| p.file_name().unwrap()).collect();
+    assert_eq!(left, ["photo 1.xmp", "photo 1.jpg.xmp"]);
+    assert_eq!(location_left("exiftool", &f, Remove::Gps).unwrap().len(), 0);
+}
+
+fn texts(fields: &[(&str, &[&str])]) -> Texts {
+    let list = |v: &[&str]| v.iter().map(|s| s.to_string()).collect();
+    fields
+        .iter()
+        .map(|(id, v)| (id.to_string(), list(v)))
+        .collect()
+}
+
+fn edit(photo: &Path, fields: &[(&str, &[&str])]) {
+    exif::write("exiftool", photo, None, None, None, None, &texts(fields)).unwrap();
+}
+
+#[test]
+fn edits_every_copy_of_a_text() {
+    let f = photo("texts");
+    exiftool(&["-XPTitle=old", "-XPKeywords=old"], &f);
+    edit(
+        &f,
+        &[
+            ("title", &["Emoji 🙂"]),
+            ("description", &["A \"$x\" & <b> \\n @y\nzweite Zeile"]),
+            ("keywords", &["Köln, Dom", "2026", "1.10"]),
+            ("artist", &["A", "B"]),
+        ],
+    );
+    let tags = exif::metadata("exiftool", &f).unwrap();
+    assert_eq!(tags["Title"], ["Emoji 🙂"]);
+    assert!(!tags.contains_key("XPTitle"));
+    for tag in ["Description", "ImageDescription"] {
+        assert_eq!(tags[tag], ["A \"$x\" & <b> \\n @y\nzweite Zeile"]);
+    }
+    for tag in ["Subject", "Keywords"] {
+        assert_eq!(tags[tag], ["Köln, Dom", "2026", "1.10"]);
+    }
+    assert_eq!(tags["XPKeywords"], ["Köln, Dom;2026;1.10"]);
+    assert_eq!(tags["Creator"], ["A", "B"]);
+    assert_eq!(tags["Artist"], ["A; B"]);
+    assert!(!tags.contains_key("By-line"));
+    assert_eq!(tags["City"], ["Köln"]);
+}
+
+#[test]
+fn removes_a_text_and_nothing_else() {
+    let f = photo("no text");
+    exiftool(&["-XMP-dc:Title=x", "-XMP-dc:Title-de=y"], &f);
+    edit(
+        &f,
+        &[("title", &[]), ("description", &[]), ("keywords", &[])],
+    );
+    let tags = exif::metadata("exiftool", &f).unwrap();
+    for tag in [
+        "Title",
+        "Title-de",
+        "ImageDescription",
+        "Subject",
+        "Keywords",
+    ] {
+        assert!(!tags.contains_key(tag), "{tag}");
+    }
+    assert_eq!(
+        (&tags["City"][0], &tags["Make"][0]),
+        (&"Köln".into(), &"Test".into())
+    );
+}
+
+#[test]
+fn corrects_the_capture_time() {
+    let f = photo("time");
+    exiftool(&["-ExifIFD:CreateDate=2026:05:01 12:00:05"], &f);
+    edit(&f, &[("taken", &["2026:05:01 11:00:05"])]);
+    let tags = exif::metadata("exiftool", &f).unwrap();
+    assert_eq!(tags["DateTimeOriginal"], ["2026:05:01 11:00:05"]);
+    assert_eq!(tags["CreateDate"], ["2026:05:01 11:00:05"]);
+}
+
+#[test]
+fn edits_raw_files_in_the_sidecar() {
+    let jpg = photo("raw texts");
+    let raw = jpg.with_extension("nef");
+    exiftool(
+        &[
+            "-OffsetTimeOriginal=+02:00",
+            "-ExifIFD:CreateDate=2026:05:01 12:00:05",
+        ],
+        &jpg,
+    );
+    fs::rename(&jpg, &raw).unwrap();
+    let original = fs::read(&raw).unwrap();
+    // There is nothing to remove, so no sidecar is needed.
+    edit(&raw, &[("title", &[])]);
+    assert_eq!(files(&raw), ["photo 1.nef"]);
+    edit(
+        &raw,
+        &[("title", &["T"]), ("taken", &["2026:05:01 11:00:05"])],
+    );
+    let tags = exif::metadata("exiftool", &raw).unwrap();
+    assert_eq!(tags["CreateDate"], ["2026:05:01 11:00:05"]);
+    let info = exif::read_info("exiftool", &raw).unwrap();
+    assert_eq!(info.taken.as_deref(), Some("2026:05:01 11:00:05"));
+    assert_eq!(info.offset.as_deref(), Some("+02:00"));
+    let utc = exif::instant("2026:05:01 09:00:05", "Z").unwrap();
+    assert_eq!(exif::taken("exiftool", &raw, None).unwrap(), (utc, false));
+    edit(&raw, &[("title", &[])]);
+    let tags = exif::metadata("exiftool", &raw).unwrap();
+    assert!(!tags.contains_key("Title"));
+    // The photo itself holds a description, which would show up again.
+    let gone = texts(&[("description", &[])]);
+    let error = exif::write("exiftool", &raw, None, None, None, None, &gone).unwrap_err();
+    assert!(error.to_string().contains("not removed"), "{error}");
+    assert_eq!(fs::read(&raw).unwrap(), original);
 }

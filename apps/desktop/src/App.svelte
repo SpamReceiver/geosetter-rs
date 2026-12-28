@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { ask, folderReady, loadTrack, openFolder, pickFolder, pickTracks, readRest, save, stopReading, type LatLon, type Photo, type Place, type Progress, type TrackPoint } from './api';
   import { aim, formatDirection } from './geo';
-  import Areas from './Areas.svelte';
+  import Areas, { type Edit } from './Areas.svelte';
   import { layout } from './layout.svelte';
   import { session } from './session.svelte';
   import Favorites from './Favorites.svelte';
@@ -14,8 +14,9 @@
   import Thumb from './Thumb.svelte';
   import Divider from './Divider.svelte';
 
-  // `at` is a new position, `view` a new view point.
-  type Pending = Record<string, { at?: LatLon; ele?: number | null; view?: LatLon }>;
+  // `remove` takes the old location out, `at` is a new position, `view` a new view point,
+  // `texts` the edited metadata fields.
+  type Pending = Record<string, { remove?: boolean; at?: LatLon; ele?: number | null; view?: LatLon; texts?: Record<string, Edit> }>;
 
   const READING = 'Reading photos…';
 
@@ -38,6 +39,7 @@
   let progress = $state.raw<Progress | null>(null);
   let message = $state('');
   let reviewing = $state(false);
+  let withPlaces = $state(true); // remove the names of places too
   let help = $state(''); // the open help topic
   let styling = $state(false);
   let matching = $state.raw<{ track: TrackPoint[]; names: string } | null>(null);
@@ -51,12 +53,17 @@
   let shown = $derived(
     photos.map((p) => {
       const change = pending[p.path];
-      const at = change?.at ?? p.position;
-      const view = change?.view ?? p.view;
+      const old = change?.remove ? { position: null, view: null, direction: null, ele: null } : p;
+      const at = change?.at ?? old.position;
+      const view = change?.view ?? old.view;
+      const ele = change?.ele ?? old.ele;
       // The view point stays where it is when the photo moves, so the direction follows.
-      const turned = change && at && view ? aim(at, view) : null;
-      const direction = turned?.degrees ?? p.direction;
-      return { ...p, at, view, direction, magnetic: p.magnetic && !turned, turned, changed: !!change };
+      const moved = !!(change?.remove || change?.at || change?.view);
+      const turned = moved && at && view ? aim(at, view) : null;
+      const direction = turned?.degrees ?? old.direction;
+      const texts = change?.texts ?? {};
+      const taken = texts.taken?.now ?? p.taken;
+      return { ...p, taken, at, view, ele, direction, magnetic: p.magnetic && !turned, turned, moved, texts, changed: !!change };
     }),
   );
   let focused = $derived(shown.find((p) => p.path === selected.at(-1)));
@@ -69,6 +76,11 @@
   let listed = $derived(new Set(session.onlyUnplaced ? [...unplaced, ...selected] : shown.map((p) => p.path)));
   let changes = $derived(shown.filter((p) => p.changed));
   let placed = $derived(shown.filter((p) => p.at && selected.includes(p.path)));
+  // Selected photos with a location, saved or not. Without a position there can still be a place name.
+  let located = $derived(
+    shown.filter((p) => selected.includes(p.path) && !p.error && (p.at || (!p.moved && (p.removable || p.fixed)))),
+  );
+  let removing = $derived(changes.filter((p) => pending[p.path].remove));
   let hint = $derived.by(() => {
     if (!aiming) return '';
     const skipped = selected.length - placed.length;
@@ -77,13 +89,19 @@
   });
   let rows = $derived(
     changes.flatMap((p) => {
-      const out: { photo: string; field: string; now: string; then: string }[] = [];
+      const { remove, at } = pending[p.path];
       const old = photos.find((o) => o.path === p.path)!;
-      if (pending[p.path].at) out.push({ photo: p.name, field: 'Position', now: format(p.position), then: format(p.at) });
-      if (p.turned) {
-        const now = formatDirection(old.direction, old.magnetic);
-        out.push({ photo: p.name, field: 'Direction', now, then: formatDirection(p.direction, false) });
+      const out: { photo: string; field: string; now: string; then: string }[] = [];
+      const add = (field: string, now: string, then: string) => out.push({ photo: p.name, field, now, then });
+      const gone = p.fixed ? 'Stays in the RAW file' : 'Removed';
+      if (at || (remove && old.position)) add('Position', format(old.position), at ? format(at) : gone);
+      if (remove && old.ele !== null && p.ele === null) add('Altitude', `${Math.round(old.ele)} m`, gone);
+      if (p.turned || (remove && old.direction !== null)) {
+        add('Direction', formatDirection(old.direction, old.magnetic), p.turned ? formatDirection(p.direction, false) : gone);
       }
+      if (remove && p.places.length) add('Place names', p.places.join(', '), withPlaces ? gone : 'Kept');
+      if (remove && !out.length) add('Other location data', 'Stored', gone);
+      for (const { label, was, now } of Object.values(p.texts)) add(label, was || 'Not set', now || 'Removed');
       return out;
     }),
   );
@@ -220,9 +238,37 @@
     pending = next;
   }
 
+  function removeLocation() {
+    aiming = false;
+    past = [...past, pending];
+    const next = { ...pending };
+    for (const { path, removable } of located) {
+      const texts = next[path]?.texts;
+      if (removable) next[path] = { remove: true, texts };
+      else if (texts) next[path] = { texts };
+      else delete next[path]; // only assigned, not saved
+    }
+    const stuck = located.filter((p) => p.fixed).map((p) => p.name);
+    message = stuck.length ? `The location inside RAW files stays, because they are never written: ${stuck.join(', ')}` : '';
+    pending = next;
+  }
+
   function setView(paths: string[], view: LatLon) {
     past = [...past, pending];
     pending = { ...pending, ...Object.fromEntries(paths.map((path) => [path, { ...pending[path], view }])) };
+    message = '';
+  }
+
+  function editText(path: string, id: string, edit: Edit) {
+    past = [...past, pending];
+    const { texts, ...others } = pending[path] ?? {};
+    const was = texts?.[id]?.was ?? edit.was;
+    const { [id]: _, ...rest } = texts ?? {};
+    // Typing the old text again is no change.
+    const now = edit.now === was ? rest : { ...rest, [id]: { ...edit, was } };
+    const next = { ...pending, [path]: { ...others, ...(Object.keys(now).length && { texts: now }) } };
+    if (!Object.keys(next[path]).length) delete next[path];
+    pending = next;
     message = '';
   }
 
@@ -270,7 +316,8 @@
 
   function openHelp() {
     const searching = document.activeElement?.closest('.search');
-    help = matching ? 'track' : styling ? 'style' : reviewing ? 'save' : searching ? 'search' : aiming ? 'direction' : 'start';
+    const reading = document.activeElement?.closest('[aria-label="Metadata"]');
+    help = matching ? 'track' : styling ? 'style' : reviewing ? 'save' : searching ? 'search' : aiming ? 'direction' : reading ? 'areas' : 'start';
   }
 
   function key(e: KeyboardEvent) {
@@ -285,7 +332,16 @@
 
   async function review() {
     reviewing = true;
+    withPlaces = true;
     requestAnimationFrame(() => dialog?.showModal());
+  }
+
+  /** Says which files still tell where the photos were taken. */
+  function remains(files: string[]) {
+    const originals = files.filter((f) => f.endsWith('_original'));
+    const parts = files.filter((f) => !f.endsWith('_original'));
+    if (originals.length) parts.push(originals.length === 1 ? originals[0] : `${originals.length} kept originals (…_original)`);
+    return parts.length ? ` The location is still in: ${parts.join(', ')}.` : '';
   }
 
   async function write() {
@@ -295,17 +351,20 @@
       const results = await save(
         changes.map((p) => {
           const { at = null, ele = null } = pending[p.path];
-          return { path: p.path, position: at, ele, direction: p.turned };
+          const remove = pending[p.path].remove ? (withPlaces ? 'all' : 'gps') : null;
+          const texts = Object.fromEntries(Object.entries(p.texts).map(([id, t]) => [id, t.values]));
+          return { path: p.path, remove, position: at, ele, direction: p.turned, texts };
         }),
         report,
       );
       const done = new Set(results.filter((r) => !r.error).map((r) => r.path));
       const written = new globalThis.Map(changes.filter((p) => done.has(p.path)).map((p) => [p.path, p]));
+      const reread = new globalThis.Map(results.map((r) => [r.path, r.photo]));
       photos = photos.map((p) => {
         const now = written.get(p.path);
         if (!now) return p;
-        const { at: position, view, direction, magnetic } = now;
-        return { ...p, position, view, direction, magnetic, ele: pending[p.path].ele ?? p.ele };
+        const { at: position, view, direction, magnetic, ele, taken } = now;
+        return reread.get(p.path) ?? { ...p, position, view, direction, magnetic, ele, taken, removable: p.removable || now.moved };
       });
       pending = Object.fromEntries(Object.entries(pending).filter(([path]) => !done.has(path)));
       past = [];
@@ -314,6 +373,7 @@
       message = failed.length
         ? `${done.size} saved, ${failed.length} not saved: ${failed.map((f) => `${f.path}: ${f.error}`).join('; ')}`
         : `${done.size} saved.`;
+      message += remains(results.flatMap((r) => r.left));
     } catch (e) {
       message = String(e);
     } finally {
@@ -375,7 +435,8 @@
       <button class="assign" disabled={!marker || !selected.length} onclick={assign}>
         Assign to {selected.length} {selected.length === 1 ? 'photo' : 'photos'}
       </button>
-      <button disabled={!focused?.at} onclick={() => place(focused!.at!, pending[focused!.path]?.ele ?? focused!.ele)}>
+      <button disabled={!located.length} onclick={removeLocation}>Remove location</button>
+      <button disabled={!focused?.at} onclick={() => place(focused!.at!, focused!.ele)}>
         Marker from photo
       </button>
       <button disabled={step <= 0} onclick={() => { step -= 1; showMarker = true; }}>Previous</button>
@@ -392,7 +453,7 @@
       <span class="gap"></span>
       <button onclick={() => (styling = true)}>Map style</button>
     </div>
-    <Areas photo={focused && { ...focused, ele: pending[focused.path]?.ele ?? focused.ele }} {saves}>
+    <Areas photo={focused} {saves} onedit={editText}>
       <div class="canvas">
         <Map
           bind:this={map} photos={shown} {selected} {marker} showPhotos={session.showPhotos}
@@ -442,6 +503,12 @@
         {/each}
       </tbody>
     </table>
+    {#if removing.length}
+      {#if removing.some((p) => p.places.length)}
+        <label><input type="checkbox" bind:checked={withPlaces} /> Remove place names too, such as city and country</label>
+      {/if}
+      <p><strong>The kept originals still hold the location.</strong> Delete the files ending in <code>_original</code> before you pass on the folder. Titles, descriptions, keywords and file names are not changed and may name a place.</p>
+    {/if}
     <p>The first original of each file is kept as <code>name_original</code>. An altitude already in a photo stays unless you matched it to a track or took the marker from another photo or a favorite.</p>
     <div class="actions">
       <button onclick={() => dialog?.close()}>Cancel</button>
@@ -495,6 +562,8 @@
   .warn { background: var(--warn); color: var(--warnink); border-radius: 3px; padding: 0 4px; align-self: start; }
   dialog { max-width: min(700px, 90vw); border: 0; border-radius: 8px; background: var(--panel); color: var(--ink); }
   table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
-  th, td { text-align: left; padding: 4px 16px 4px 0; border-bottom: 1px solid var(--line); }
+  td { white-space: pre-line; overflow-wrap: anywhere; }
+  th, td { text-align: left; vertical-align: top; padding: 4px 16px 4px 0; border-bottom: 1px solid var(--line); }
+  label { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-weight: 600; }
   .actions { display: flex; justify-content: flex-end; gap: 8px; }
 </style>

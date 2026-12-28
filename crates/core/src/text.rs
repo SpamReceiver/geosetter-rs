@@ -1,0 +1,367 @@
+//! Texts and the capture time that the user can edit, and where a photo keeps copies of them.
+use anyhow::{bail, Context, Result};
+use std::collections::BTreeMap;
+
+/// New values by field: `title`, `description`, `keywords`, `artist`, `copyright` or `taken`.
+/// Only keywords and artists can have more than one value. A field without values is removed.
+pub type Texts = BTreeMap<String, Vec<String>>;
+
+/// Values by ExifTool group and tag, such as `XMP-dc:Title`.
+pub(crate) type Stored = BTreeMap<String, Vec<String>>;
+
+/// One tag and its new values; none removes it.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Set {
+    /// Group and tag.
+    pub key: &'static str,
+    pub values: Vec<String>,
+}
+
+struct Field {
+    id: &'static str,
+    /// Always written, also to sidecars.
+    xmp: &'static str,
+    /// Always written, but not to sidecars.
+    exif: Option<&'static str>,
+    /// Only updated if the photo has it, with its limit in bytes.
+    iptc: (&'static str, usize),
+    /// Written by Windows. Only updated if the photo has it.
+    windows: Option<&'static str>,
+    list: bool,
+}
+
+const FIELDS: [Field; 5] = [
+    Field {
+        id: "title",
+        xmp: "XMP-dc:Title",
+        exif: None,
+        iptc: ("IPTC:ObjectName", 64),
+        windows: Some("IFD0:XPTitle"),
+        list: false,
+    },
+    Field {
+        id: "description",
+        xmp: "XMP-dc:Description",
+        exif: Some("IFD0:ImageDescription"),
+        iptc: ("IPTC:Caption-Abstract", 2000),
+        windows: None,
+        list: false,
+    },
+    Field {
+        id: "keywords",
+        xmp: "XMP-dc:Subject",
+        exif: None,
+        iptc: ("IPTC:Keywords", 64),
+        windows: Some("IFD0:XPKeywords"),
+        list: true,
+    },
+    Field {
+        id: "artist",
+        xmp: "XMP-dc:Creator",
+        exif: Some("IFD0:Artist"),
+        iptc: ("IPTC:By-line", 32),
+        windows: Some("IFD0:XPAuthor"),
+        list: true,
+    },
+    Field {
+        id: "copyright",
+        xmp: "XMP-dc:Rights",
+        exif: Some("IFD0:Copyright"),
+        iptc: ("IPTC:CopyrightNotice", 128),
+        windows: None,
+        list: false,
+    },
+];
+
+const CHARSET: &str = "IPTC:CodedCharacterSet";
+const TAKEN: &str = "ExifIFD:DateTimeOriginal";
+/// Copies of the capture time in XMP.
+const TAKEN_XMP: [&str; 2] = ["XMP-exif:DateTimeOriginal", "XMP-photoshop:DateCreated"];
+/// When the picture was stored, which for cameras is the capture time. Follows it if it was the same.
+const STORED: [&str; 3] = [
+    "ExifIFD:CreateDate",
+    "XMP-exif:DateTimeDigitized",
+    "XMP-xmp:CreateDate",
+];
+const IPTC_DATE: &str = "IPTC:DateCreated";
+const IPTC_TIME: &str = "IPTC:TimeCreated";
+
+/// Every tag that `plan` looks at or writes.
+pub(crate) fn keys() -> Vec<&'static str> {
+    let mut out = vec![CHARSET, TAKEN, IPTC_DATE, IPTC_TIME];
+    out.extend(TAKEN_XMP);
+    out.extend(STORED);
+    for f in &FIELDS {
+        out.extend([f.xmp, f.iptc.0]);
+        out.extend(f.exif);
+        out.extend(f.windows);
+    }
+    out
+}
+
+/// Tags of a RAW file that would still show the old value if a field were removed from its sidecar.
+pub(crate) fn sources(id: &str) -> Vec<&'static str> {
+    let field = FIELDS.iter().find(|f| f.id == id);
+    field.map_or_else(Vec::new, |f| {
+        let mut out = vec![f.xmp, f.iptc.0];
+        out.extend(f.exif);
+        out.extend(f.windows);
+        out
+    })
+}
+
+/// Splits `YYYY:MM:DD HH:MM:SS` from what may follow: fractions of a second and an offset.
+pub(crate) fn split_time(text: &str) -> Option<(&str, &str)> {
+    let (time, rest) = text.split_at_checked(19)?;
+    jiff::civil::DateTime::strptime("%Y:%m:%d %H:%M:%S", time).ok()?;
+    Some((time, rest))
+}
+
+/// What to write so that every copy of a field says the same. `have` is what the file holds
+/// and `taken` the capture time so far.
+pub(crate) fn plan(
+    texts: &Texts,
+    sidecar: bool,
+    have: &Stored,
+    taken: Option<&str>,
+) -> Result<Vec<Set>> {
+    let mut out = Vec::new();
+    for (id, values) in texts {
+        let values: Vec<String> = values
+            .iter()
+            .map(|v| v.replace("\r\n", "\n").trim().to_owned())
+            .filter(|v| !v.is_empty())
+            .collect();
+        if values
+            .iter()
+            .any(|v| v.contains(|c: char| c.is_control() && c != '\n' && c != '\t'))
+        {
+            bail!("{id} contains a control character");
+        }
+        if id == "taken" {
+            let [new] = &values[..] else {
+                bail!("the capture time cannot be removed");
+            };
+            plan_time(new, sidecar, have, taken, &mut out)?;
+            continue;
+        }
+        let field = FIELDS
+            .iter()
+            .find(|f| f.id == id)
+            .with_context(|| format!("{id} cannot be edited"))?;
+        if !field.list && values.len() > 1 {
+            bail!("{id} can only have one value");
+        }
+        plan_text(field, values, sidecar, have, &mut out);
+    }
+    Ok(out)
+}
+
+fn plan_text(field: &Field, values: Vec<String>, sidecar: bool, have: &Stored, out: &mut Vec<Set>) {
+    if !sidecar {
+        let joined = |separator| match values.is_empty() {
+            true => Vec::new(),
+            false => vec![values.join(separator)],
+        };
+        if let Some(key) = field.exif {
+            let values = joined("; ");
+            out.push(Set { key, values });
+        }
+        if let Some(key) = field.windows.filter(|k| have.contains_key(*k)) {
+            // These tags hold no characters beyond 16 bits, such as emoji.
+            let fits = values
+                .iter()
+                .flat_map(|v| v.chars())
+                .all(|c| c <= '\u{ffff}');
+            let values = if fits { joined(";") } else { Vec::new() };
+            out.push(Set { key, values });
+        }
+        let (key, limit) = field.iptc;
+        if have.contains_key(key) {
+            // Without this mark ExifTool stores Latin letters only.
+            let utf8 = have.get(CHARSET).is_some_and(|c| c[0] == "\u{1b}%G");
+            let latin = |c: char| c.is_ascii() || ('\u{a0}'..='\u{ff}').contains(&c);
+            let fits = |v: &String| v.len() <= limit && (utf8 || v.chars().all(latin));
+            // No copy is better than one that is cut off or outdated.
+            let values = match values.iter().all(fits) {
+                true => values.clone(),
+                false => Vec::new(),
+            };
+            out.push(Set { key, values });
+        }
+    }
+    out.push(Set {
+        key: field.xmp,
+        values,
+    });
+}
+
+fn plan_time(
+    new: &str,
+    sidecar: bool,
+    have: &Stored,
+    old: Option<&str>,
+    out: &mut Vec<Set>,
+) -> Result<()> {
+    if !matches!(split_time(new), Some((_, ""))) {
+        bail!("bad capture time {new:?}");
+    }
+    let mut set = |key, value| {
+        out.push(Set {
+            key,
+            values: vec![value],
+        });
+    };
+    // Fractions and offset stay as they are.
+    let rest = |key: &str| {
+        let value = have.get(key)?.first()?;
+        Some(split_time(value).map_or("", |(_, rest)| rest))
+    };
+    if !sidecar {
+        set(TAKEN, new.to_owned());
+    }
+    for key in TAKEN_XMP {
+        if sidecar || have.contains_key(key) {
+            set(key, format!("{new}{}", rest(key).unwrap_or("")));
+        }
+    }
+    for key in STORED {
+        let same = have
+            .get(key)
+            .and_then(|v| split_time(v.first()?))
+            .is_some_and(|(time, _)| Some(time) == old);
+        if same && !(sidecar && !key.starts_with("XMP")) {
+            set(key, format!("{new}{}", rest(key).unwrap_or("")));
+        }
+    }
+    if !sidecar {
+        let (date, time) = new.split_at(10);
+        if have.contains_key(IPTC_DATE) {
+            set(IPTC_DATE, date.to_owned());
+        }
+        if let Some(old) = have.get(IPTC_TIME).and_then(|v| v.first()) {
+            let offset = old.get(8..).unwrap_or("");
+            set(IPTC_TIME, format!("{}{offset}", time.trim()));
+        }
+    }
+    Ok(())
+}
+
+impl Set {
+    pub fn tag(&self) -> &'static str {
+        self.key.rsplit(':').next().unwrap_or(self.key)
+    }
+
+    /// Whether this replaces or removes the tag `key` of a snapshot. Removing a text
+    /// removes its translations too, such as `Title-de`.
+    pub fn covers(&self, key: &str) -> bool {
+        let tag = key.rsplit(':').next().unwrap_or(key);
+        let rest = tag.strip_prefix(self.tag());
+        rest.is_some_and(|r| r.is_empty() || self.values.is_empty() && r.starts_with('-'))
+    }
+
+    /// Arguments for ExifTool, one line each. They need its option `-E`, which allows line breaks.
+    pub fn args(&self) -> Vec<String> {
+        if self.values.is_empty() {
+            return vec![format!("-{}=", self.key)];
+        }
+        let escaped = |v: &String| v.replace('&', "&amp;").replace('\n', "&#10;");
+        let arg = |v| format!("-{}={}", self.key, escaped(v));
+        self.values.iter().map(arg).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn stored(tags: &[(&str, &str)]) -> Stored {
+        let tags = tags.iter();
+        tags.map(|(k, v)| (k.to_string(), vec![v.to_string()]))
+            .collect()
+    }
+
+    fn planned(id: &str, values: &[&str], sidecar: bool, have: &Stored) -> Vec<String> {
+        let values = values.iter().map(|v| v.to_string()).collect();
+        let texts = Texts::from([(id.to_owned(), values)]);
+        let sets = plan(&texts, sidecar, have, Some("2026:05:01 12:00:05")).unwrap();
+        sets.iter().flat_map(Set::args).collect()
+    }
+
+    #[test]
+    fn updates_only_the_copies_that_exist() {
+        let artists = ["A & B", "C"];
+        assert_eq!(
+            planned("artist", &artists, false, &Stored::new()),
+            [
+                "-IFD0:Artist=A &amp; B; C",
+                "-XMP-dc:Creator=A &amp; B",
+                "-XMP-dc:Creator=C"
+            ]
+        );
+        let have = stored(&[("IPTC:By-line", "X"), ("IFD0:XPAuthor", "X")]);
+        assert_eq!(planned("artist", &artists, false, &have).len(), 6);
+        assert_eq!(planned("artist", &artists, true, &have).len(), 2);
+    }
+
+    #[test]
+    fn drops_a_copy_that_cannot_hold_the_text() {
+        let mut have = stored(&[("IPTC:ObjectName", "X")]);
+        assert_eq!(
+            planned("title", &["Köln"], false, &have)[0],
+            "-IPTC:ObjectName=Köln"
+        );
+        assert_eq!(
+            planned("title", &["Łódź"], false, &have)[0],
+            "-IPTC:ObjectName="
+        );
+        have.extend(stored(&[(CHARSET, "\u{1b}%G")]));
+        assert_eq!(
+            planned("title", &["Łódź"], false, &have)[0],
+            "-IPTC:ObjectName=Łódź"
+        );
+        let long = "x".repeat(65);
+        assert_eq!(
+            planned("title", &[&long], false, &have)[0],
+            "-IPTC:ObjectName="
+        );
+    }
+
+    #[test]
+    fn moves_every_copy_of_the_capture_time() {
+        let have = stored(&[
+            ("ExifIFD:CreateDate", "2026:05:01 12:00:05"),
+            ("XMP-xmp:CreateDate", "2026:05:01 12:00:05.37+02:00"),
+            ("XMP-exif:DateTimeDigitized", "2027:01:01 00:00:00"),
+            ("IPTC:TimeCreated", "12:00:05+02:00"),
+        ]);
+        assert_eq!(
+            planned("taken", &["2026:05:01 13:00:05"], false, &have),
+            [
+                "-ExifIFD:DateTimeOriginal=2026:05:01 13:00:05",
+                "-ExifIFD:CreateDate=2026:05:01 13:00:05",
+                "-XMP-xmp:CreateDate=2026:05:01 13:00:05.37+02:00",
+                "-IPTC:TimeCreated=13:00:05+02:00"
+            ]
+        );
+    }
+
+    #[test]
+    fn refuses_what_cannot_be_written() {
+        for (id, values) in [
+            ("taken", vec![]),
+            ("taken", vec!["2026:02:30 12:00:00"]),
+            ("taken", vec!["2026:02:03 12:00:00+01:00"]),
+            ("title", vec!["a", "b"]),
+            ("title", vec!["a\0b"]),
+            ("Model", vec!["a"]),
+        ] {
+            let values = values.into_iter().map(str::to_owned).collect();
+            let texts = Texts::from([(id.to_owned(), values)]);
+            assert!(
+                plan(&texts, false, &Stored::new(), None).is_err(),
+                "{texts:?}"
+            );
+        }
+    }
+}

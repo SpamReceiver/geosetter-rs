@@ -6,6 +6,8 @@ mod thumb;
 
 use geosetter_core::{
     exif,
+    location::Remove,
+    text::Texts,
     track::{self, Point},
 };
 use place::{Finder, Place};
@@ -81,6 +83,9 @@ struct Photo {
     magnetic: bool,
     view: Option<(f64, f64)>,
     fov: Option<f64>,
+    places: Vec<String>,
+    removable: bool,
+    fixed: bool,
     error: Option<String>,
 }
 
@@ -95,9 +100,31 @@ struct Reading {
 #[derive(Deserialize)]
 struct Change {
     path: PathBuf,
+    /// Removes the old location before anything new is written.
+    remove: Option<Level>,
     position: Option<(f64, f64)>,
     ele: Option<f64>,
     direction: Option<Aim>,
+    /// New texts and capture time; see `Texts`.
+    #[serde(default)]
+    texts: Texts,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Level {
+    Gps,
+    /// Also the names of places.
+    All,
+}
+
+impl From<Level> for Remove {
+    fn from(level: Level) -> Self {
+        match level {
+            Level::Gps => Self::Gps,
+            Level::All => Self::GpsAndPlaces,
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -135,6 +162,10 @@ struct Pass {
 struct Saved {
     path: PathBuf,
     error: Option<String>,
+    /// The photo as it is now, if a location was removed.
+    photo: Option<Photo>,
+    /// Names of the files that still hold the location which was removed.
+    left: Vec<String>,
 }
 
 /// Photos done so far and photos in total.
@@ -182,6 +213,9 @@ fn read(path: PathBuf) -> Photo {
             magnetic: i.magnetic,
             view: i.view,
             fov: i.fov,
+            places: i.places,
+            removable: i.removable,
+            fixed: i.fixed,
             error: None,
         },
         Err(e) => Photo {
@@ -195,6 +229,9 @@ fn read(path: PathBuf) -> Photo {
             magnetic: false,
             view: None,
             fov: None,
+            places: Vec::new(),
+            removable: false,
+            fixed: false,
             error: Some(format!("{e:#}")),
         },
     }
@@ -322,7 +359,7 @@ fn preview(path: PathBuf, opened: State<Opened>) -> Result<Response, String> {
 }
 
 #[tauri::command(async)]
-fn metadata(path: PathBuf, opened: State<Opened>) -> Result<BTreeMap<String, String>, String> {
+fn metadata(path: PathBuf, opened: State<Opened>) -> Result<BTreeMap<String, Vec<String>>, String> {
     known(&opened, &path)?;
     reading(|| exif::metadata(exiftool(), &path)).map_err(|e| format!("{e:#}"))
 }
@@ -347,22 +384,47 @@ fn write(change: &Change) -> Result<(), String> {
     exif::write(
         exiftool(),
         &change.path,
+        change.remove.map(Into::into),
         point.as_ref(),
         direction.as_ref(),
         None,
+        &change.texts,
     )
     .map_err(|e| format!("{e:#}"))?;
     Ok(())
 }
 
+fn save_one(change: &Change) -> Result<(Option<Photo>, Vec<String>), String> {
+    write(change)?;
+    let Some(level) = change.remove else {
+        return Ok((None, Vec::new()));
+    };
+    // A position that was assigned after the removal is not what was removed.
+    let own = |file: &Path| change.position.is_some() && exif::written_to(&change.path, file);
+    let left = exif::location_left(exiftool(), &change.path, level.into())
+        .map_err(|e| format!("{e:#}"))?
+        .iter()
+        .filter(|file| !own(file))
+        .filter_map(|file| Some(file.file_name()?.to_string_lossy().into_owned()))
+        .collect();
+    Ok((Some(read(change.path.clone())), left))
+}
+
 #[tauri::command(async)]
 fn save(changes: Vec<Change>, progress: Channel<Progress>, opened: State<Opened>) -> Vec<Saved> {
     let never = || false;
-    each(changes, to_window(progress), never, |c| Saved {
-        error: known(&opened, &c.path)
-            .and_then(|()| writing(|| write(&c)))
-            .err(),
-        path: c.path,
+    each(changes, to_window(progress), never, |c| {
+        let done = known(&opened, &c.path).and_then(|()| writing(|| save_one(&c)));
+        let (error, (photo, left)) = match done {
+            Ok(found) => (None, found),
+            Err(e) => (Some(e), (None, Vec::new())),
+        };
+        Saved {
+            path: c.path,
+            error,
+            photo,
+            left,
+        }
     })
 }
 
