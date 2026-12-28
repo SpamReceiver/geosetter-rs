@@ -4,6 +4,6 @@
     "targets": ["nsis"],
     "publisher": "geosetter-rs contributors",
     "shortDescription": "Place photos on a map",
-    "resources": { "exiftool/": "exiftool/", "../../../LICENSE": "LICENSE" }
+    "resources": { "exiftool/": "exiftool/", "../../../LICENSE": "LICENSE", "../node_modules/@lucide/svelte/LICENSE": "licenses/lucide.txt" }
   }
 }
