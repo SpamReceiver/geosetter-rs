@@ -17,6 +17,7 @@ An independent project, not affiliated with or endorsed by GeoSetter. See [Ackno
 - Click a photo on the map to select it and scroll the list to it.
 - List only the photos without a location.
 - See the last selected photo in a large preview with its metadata, and choose which fields appear. Metadata other than location and direction are only shown, not edited.
+- Double-click the preview to open the photo in its own window, for example on a second screen, and zoom and pan in full detail.
 - Choose the map style: streets, light, dark, topographic, satellite, or an own style or tile address. The choice is remembered.
 - Resize the photo list, the map, the preview and the metadata; hide or move the last two. The layout is remembered.
 - Continue where you left off: the app starts with the last folder, filter, map buttons and window size. This is stored on your computer only.
@@ -86,6 +87,8 @@ Choose **Only without location** above the photo list to hide photos that alread
 At the next start, the app opens the last folder again, with the same filter, map buttons, layout and window size. If the folder is not available, for example because its drive is not connected, the app starts without photos and says so. Unsaved changes, the selection and the marker are not kept.
 
 **Preview** and **Metadata** show the last selected photo. Hide them, move them beside or below the map, swap them or drag their edges; **Fields** chooses the metadata. The layout is remembered. RAW and TIFF files show the JPEG that the camera embedded, if there is one.
+
+Double-click the preview to open the photo in its own window. Zoom with the mouse wheel or the buttons, drag to pan, and double-click to switch between the whole photo and its actual size. JPEG and TIFF photos show every detail; RAW files show the largest JPEG embedded in them. The window does not keep the file in use, so saving still works.
 
 To find a spot, type a place, an address or coordinates into the field on the map. Choosing a result moves the map and sets the marker.
 

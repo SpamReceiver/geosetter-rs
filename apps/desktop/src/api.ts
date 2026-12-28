@@ -59,6 +59,11 @@ export const stopReading = () => invoke<void>('stop_reading');
 export const thumbnail = (path: string) => invoke<string | null>('thumbnail', { path });
 /** The bytes of a JPEG; empty if the photo has no preview. */
 export const preview = (path: string) => invoke<ArrayBuffer>('preview', { path });
+/** Shows the photo in the photo window. */
+export const showPhoto = (path: string) => invoke<void>('show_photo', { path });
+/** For the photo window: the name of its photo, and the bytes of a JPEG in the best quality there is. */
+export const viewedName = () => invoke<string>('viewed_name');
+export const viewedPhoto = () => invoke<ArrayBuffer>('viewed_photo');
 /** Every tag of the photo by its ExifTool name, formatted for reading. */
 export const metadata = (path: string) => invoke<Record<string, string>>('metadata', { path });
 export const save = (changes: Change[], onProgress: OnProgress) =>
