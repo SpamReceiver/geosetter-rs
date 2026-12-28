@@ -275,11 +275,30 @@ pub fn read_info(tool: &str, photo: &Path) -> Result<Info> {
     Ok(out)
 }
 
-/// The preview JPEG that the camera embedded, as base64, if there is one.
-pub fn thumbnail(tool: &str, photo: &Path) -> Result<Option<String>> {
-    let v = read_json(tool, photo, &["-b", "-ThumbnailImage"])?;
+/// The preview JPEG that the camera embedded.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Thumbnail {
+    /// Base64.
+    pub jpeg: String,
+    /// Width divided by height of the photo itself. Many cameras pad the preview with
+    /// black bars to 4:3, so its own shape can differ.
+    pub ratio: Option<f64>,
+}
+
+/// Reads the embedded preview, if there is one.
+pub fn thumbnail(tool: &str, photo: &Path) -> Result<Option<Thumbnail>> {
+    let tags = ["-b", "-ThumbnailImage", "-Composite:ImageSize"];
+    let v = read_json(tool, photo, &tags)?;
+    let ratio = v["ImageSize"].as_str().and_then(|s| {
+        let (w, h) = s.split_once([' ', 'x'])?;
+        let (w, h): (f64, f64) = (w.parse().ok()?, h.parse().ok()?);
+        (w > 0.0 && h > 0.0).then_some(w / h)
+    });
     Ok(v["ThumbnailImage"]
         .as_str()
         .and_then(|s| s.strip_prefix("base64:"))
-        .map(str::to_owned))
+        .map(|s| Thumbnail {
+            jpeg: s.to_owned(),
+            ratio,
+        }))
 }

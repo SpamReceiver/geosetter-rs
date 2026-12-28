@@ -113,10 +113,20 @@ fn open_folder(folder: PathBuf, opened: State<Opened>) -> Result<Vec<Photo>, Str
     Ok(photos)
 }
 
+#[derive(Serialize)]
+struct Thumbnail {
+    jpeg: String,
+    ratio: Option<f64>,
+}
+
 #[tauri::command(async)]
-fn thumbnail(path: PathBuf, opened: State<Opened>) -> Result<Option<String>, String> {
+fn thumbnail(path: PathBuf, opened: State<Opened>) -> Result<Option<Thumbnail>, String> {
     known(&opened, &path)?;
-    exif::thumbnail(EXIFTOOL, &path).map_err(|e| format!("{e:#}"))
+    let found = exif::thumbnail(EXIFTOOL, &path).map_err(|e| format!("{e:#}"))?;
+    Ok(found.map(|t| Thumbnail {
+        jpeg: t.jpeg,
+        ratio: t.ratio,
+    }))
 }
 
 fn write(change: &Change) -> Result<(), String> {

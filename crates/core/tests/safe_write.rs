@@ -1,5 +1,8 @@
 //! These tests need ExifTool 12.58 or newer on the PATH.
-use geosetter_core::{exif::write_position, track::Point};
+use geosetter_core::{
+    exif::{thumbnail, write_position},
+    track::Point,
+};
 use std::fs::{self, FileTimes};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -164,4 +167,11 @@ fn reads_back_the_written_position() {
     let (lat, lon) = info.position.unwrap();
     assert!((lat - P.lat).abs() < 1e-6 && (lon - P.lon).abs() < 1e-6);
     assert!((info.ele.unwrap() - P.ele.unwrap()).abs() < 0.01);
+}
+
+#[test]
+fn thumbnail_comes_with_the_shape_of_the_photo() {
+    let found = thumbnail("exiftool", &photo("thumbnail")).unwrap().unwrap();
+    assert!(found.jpeg.starts_with("/9j/"));
+    assert_eq!(found.ratio, Some(160.0 / 120.0));
 }
