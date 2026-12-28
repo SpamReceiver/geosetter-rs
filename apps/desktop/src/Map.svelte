@@ -78,6 +78,11 @@
     return at.distanceTo(map!.unproject([p.x + 12, p.y]));
   }
 
+  /** Centres the map on a place, close enough to recognise it. */
+  export function show(at: LatLon) {
+    map?.jumpTo({ center: lngLat(at), zoom: Math.max(map.getZoom(), 14) });
+  }
+
   export function fit(paths?: string[]) {
     const points = photos.filter((p) => p.at && (!paths || paths.includes(p.path)));
     if (!map || (!points.length && (paths || !lines.length))) return;

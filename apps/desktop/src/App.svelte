@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { loadTrack, openFolder, pickFolder, pickTracks, save, type LatLon, type Photo, type Progress, type TrackPoint } from './api';
+  import { ask, loadTrack, openFolder, pickFolder, pickTracks, save, type LatLon, type Photo, type Progress, type TrackPoint } from './api';
   import { aim, formatDirection } from './geo';
   import Areas from './Areas.svelte';
   import { layout } from './layout.svelte';
+  import Favorites from './Favorites.svelte';
   import Help from './Help.svelte';
   import Map from './Map.svelte';
   import Match from './Match.svelte';
@@ -25,6 +26,7 @@
   let showPhotos = $state(true);
   let showDirection = $state(true);
   let showDirections = $state(true);
+  let showFavorites = $state(false);
   let aiming = $state(false);
   let onlyUnplaced = $state(false);
   let busy = $state('');
@@ -86,7 +88,7 @@
   }
 
   async function choose() {
-    if (changes.length && !confirm('Discard the unsaved changes?')) return;
+    if (changes.length && !(await ask('Discard the unsaved changes?', 'Discard'))) return;
     const picked = await pickFolder();
     if (!picked) return;
     busy = 'Reading photos…';
@@ -135,6 +137,11 @@
     trail = [...trail.slice(0, step + 1), { at, ele }];
     step = trail.length - 1;
     showMarker = true;
+  }
+
+  function visit({ at, ele }: { at: LatLon; ele: number | null }) {
+    place(at, ele);
+    map.show(at);
   }
 
   function assign() {
@@ -298,6 +305,7 @@
       </button>
       <button disabled={step <= 0} onclick={() => { step -= 1; showMarker = true; }}>Previous</button>
       <button disabled={step >= trail.length - 1} onclick={() => { step += 1; showMarker = true; }}>Next</button>
+      <button aria-pressed={showFavorites} onclick={() => { showFavorites = !showFavorites; aiming = false; }}>Favorites</button>
       <span class="gap"></span>
       <button aria-pressed={showDirection} onclick={() => (showDirection = !showDirection)}>Direction</button>
       <button aria-pressed={showDirections} disabled={!showPhotos} onclick={() => (showDirections = !showDirections)}>All directions</button>
@@ -313,6 +321,7 @@
           bind:this={map} photos={shown} {selected} {marker} {showPhotos} {showDirection} {showDirections} {aiming}
           onplace={click} onpick={pickOnMap} onview={(path, view) => setView([path], view)}
         />
+        {#if showFavorites && !aiming}<Favorites marker={marker && trail[step]} onpick={visit} />{/if}
         <p class="hint" aria-live="polite">{hint}</p>
       </div>
     </Areas>
@@ -348,7 +357,7 @@
         {/each}
       </tbody>
     </table>
-    <p>The first original of each file is kept as <code>name_original</code>. An altitude already in a photo stays unless you matched it to a track or took the marker from another photo.</p>
+    <p>The first original of each file is kept as <code>name_original</code>. An altitude already in a photo stays unless you matched it to a track or took the marker from another photo or a favorite.</p>
     <div class="actions">
       <button onclick={() => dialog?.close()}>Cancel</button>
       <button class="primary" onclick={write}>Save</button>
