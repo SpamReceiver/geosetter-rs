@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { matchTrack, trackTimeAt, type LatLon, type Match, type Photo, type TrackPoint } from './api';
+  import { matchTrack, trackTimeAt, type LatLon, type Match, type Photo, type Track } from './api';
   import { civil } from './fields';
   import Map from './Map.svelte';
   import Thumb from './Thumb.svelte';
@@ -10,13 +10,17 @@
   type Shown = Photo & { at: LatLon | null };
   type Props = {
     photos: Shown[];
-    track: TrackPoint[];
+    tracks: Track[];
+    /** Files that hold no usable track, with the reason. */
+    skipped: string[];
+    /** Number of tracks from other days. */
+    far: number;
     names: string;
     onapply: (found: { path: string; at: LatLon; ele: number | null }[]) => void;
     onhelp: () => void;
     onclose: () => void;
   };
-  let { photos, track, names, onapply, onhelp, onclose }: Props = $props();
+  let { photos, tracks, skipped, far, names, onapply, onhelp, onclose }: Props = $props();
 
   const LIMIT = 180 * 60; // reach of the slider in seconds
 
@@ -26,6 +30,7 @@
   let replace = $state(false);
   let found = $state.raw<Match[]>([]);
   let error = $state('');
+  let without = $state.raw<number[]>([]); // indexes of the tracks not to use
   let referring = $state(false);
   let reference = $state('');
   let clock = $state('');
@@ -53,27 +58,74 @@
     return parts.join(', ') + (parts.length > 1 ? `. ${t('The others stay as they are.')}` : '.');
   });
 
-  // The track is drawn in pieces, split where gaps are not filled.
+  const placedBy = (i: number) => found.filter((m) => m.track === i).length;
+  function use(i: number, on: boolean) {
+    without = on ? without.filter((n) => n !== i) : [...without, i];
+  }
+  let used = $derived(tracks.filter((_, i) => !without.includes(i)).map((track) => track.points));
+  // The tracks in the order of their start. The timeline stays when none is in use.
+  let ordered = $derived([...(used.length ? used : tracks.map((track) => track.points))].sort((a, b) => a[0][0] - b[0][0]));
+
+  // Tracks are drawn in pieces, split where gaps are not filled.
   let lines = $derived.by(() => {
     const out: LatLon[][] = [];
-    track.forEach(([time, lat, lon], i) => {
-      if (!i || time - track[i - 1][0] > gap) out.push([]);
-      out.at(-1)!.push([lat, lon]);
+    // Like the matching, bridge the time from the end of a track to the start of the next one.
+    const edges = used.flatMap((points) => [{ end: 0, at: points[0] }, { end: 1, at: points.at(-1)! }]);
+    edges.sort((a, b) => a.at[0] - b.at[0] || a.end - b.end);
+    edges.slice(1).forEach(({ end, at }, i) => {
+      const before = edges[i];
+      if (before.end && !end && at[0] - before.at[0] <= gap) out.push([[before.at[1], before.at[2]], [at[1], at[2]]]);
     });
+    for (const points of used) {
+      points.forEach(([time, lat, lon], i) => {
+        if (!i || time - points[i - 1][0] > gap) out.push([]);
+        out.at(-1)!.push([lat, lon]);
+      });
+    }
     return out;
   });
 
-  // Timeline: a little wider than the track, so that photos just outside it are visible.
-  let start = $derived(track[0][0]);
-  let end = $derived(track.at(-1)![0]);
-  let margin = $derived(Math.max((end - start) * 0.12, 60));
-  const percent = (time: number) => ((time - start + margin) / (end - start + 2 * margin)) * 100;
+  // Timeline: a little wider than the tracks, so that photos just outside them are visible.
+  // Longer times between tracks, such as nights, are cut out.
+  const PAUSE = 2 * 3600;
+  let start = $derived(ordered[0][0][0]);
+  let end = $derived(Math.max(...ordered.map((points) => points.at(-1)![0])));
+  let spans = $derived.by(() => {
+    const covered: [number, number][] = [];
+    for (const points of ordered) {
+      const [from, to] = [points[0][0], points.at(-1)![0]];
+      const last = covered.at(-1);
+      if (last && from - last[1] <= PAUSE) last[1] = Math.max(last[1], to);
+      else covered.push([from, to]);
+    }
+    const wide = covered.map(([from, to], i) => {
+      const margin = Math.max((to - from) * 0.12, 60);
+      const before = i ? (from - covered[i - 1][1]) / 2 : margin;
+      const after = i < covered.length - 1 ? (covered[i + 1][0] - to) / 2 : margin;
+      return { from: from - Math.min(margin, before), to: to + Math.min(margin, after) };
+    });
+    const total = wide.reduce((sum, s) => sum + s.to - s.from, 0);
+    let left = 0;
+    return wide.map((s) => {
+      const span = { ...s, left, width: ((s.to - s.from) / total) * 100 };
+      left += span.width;
+      return span;
+    });
+  });
+  /** The place on the timeline; null where it is cut. */
+  function percent(time: number) {
+    const span = spans.find((s) => time >= s.from && time <= s.to);
+    return span ? span.left + ((time - span.from) / (span.to - span.from)) * span.width : null;
+  }
 
   // One point per pixel is plenty.
-  let sample = $derived(track.filter((_, i) => i % Math.ceil(track.length / 1500) === 0 || i === track.length - 1));
+  let samples = $derived.by(() => {
+    const step = Math.ceil(ordered.reduce((sum, points) => sum + points.length, 0) / 1500);
+    return ordered.map((points) => points.filter((_, i) => i % step === 0 || i === points.length - 1));
+  });
   let heights = $derived.by(() => {
     let [low, high] = [Infinity, -Infinity];
-    for (const p of sample) if (p[3] !== null) [low, high] = [Math.min(low, p[3]), Math.max(high, p[3])];
+    for (const p of samples.flat()) if (p[3] !== null) [low, high] = [Math.min(low, p[3]), Math.max(high, p[3])];
     return { low, range: Math.max(high - low, 20) };
   });
   const height = (ele: number | null) => (ele === null || !isFinite(heights.low) ? 90 : 90 - ((ele - heights.low) / heights.range) * 70);
@@ -81,22 +133,25 @@
     let line = '';
     let area = '';
     let first = '';
-    sample.forEach(([time, , , ele], i) => {
-      const x = (percent(time) * 10).toFixed(1);
-      const point = `${x} ${height(ele).toFixed(1)}`;
-      const fresh = !i || time - sample[i - 1][0] > Math.max(gap, ((end - start) / sample.length) * 3);
-      if (fresh && first) area += `V100H${first}Z`;
-      if (fresh) first = x;
-      line += (fresh ? 'M' : 'L') + point;
-      area += (fresh ? 'M' : 'L') + point;
-    });
+    for (const sample of samples) {
+      const usual = (sample.at(-1)![0] - sample[0][0]) / sample.length;
+      sample.forEach(([time, , , ele], i) => {
+        const x = (percent(time)! * 10).toFixed(1);
+        const point = `${x} ${height(ele).toFixed(1)}`;
+        const fresh = !i || time - sample[i - 1][0] > Math.max(gap, usual * 3);
+        if (fresh && first) area += `V100H${first}Z`;
+        if (fresh) first = x;
+        line += (fresh ? 'M' : 'L') + point;
+        area += (fresh ? 'M' : 'L') + point;
+      });
+    }
     return { line, area: `${area}V100H${first}Z` };
   });
   let pins = $derived(
     found.flatMap((m) => {
       if (m.time === null) return [];
       const left = percent(m.time);
-      if (left < 0 || left > 100) return [];
+      if (left === null) return [];
       return [{ path: m.path, left, hit: !!m.position, top: m.position ? height(m.ele) : 90 }];
     }),
   );
@@ -140,7 +195,7 @@
   $effect(() => {
     const shots = photos.map((p) => ({ path: p.path, taken: p.taken, zone: p.offset ?? (zone || null) }));
     const turn = ++asked;
-    matchTrack(shots, correction, gap)
+    matchTrack(shots, correction, gap, without)
       .then((m) => {
         // While sliding, an older answer may arrive late.
         if (turn === asked) [found, error] = [m, ''];
@@ -176,7 +231,7 @@
       return;
     }
     try {
-      const pass = await trackTimeAt(at, time, gap);
+      const pass = await trackTimeAt(at, time, gap, without);
       if (!pass || pass.metres > 500) {
         hint = t('The track does not pass there. Click closer to the line.');
         return;
@@ -213,6 +268,26 @@
         {#if photos.some((p) => p.offset)}<p>{t('Photos that store their own time zone keep it.')}</p>{/if}
       {:else}
         <p>{t('The photos store their own time zone.')}</p>
+      {/if}
+      {#if tracks.length > 1}
+        <fieldset>
+          <legend>{t('Tracks to use')}</legend>
+          <div class="tracks">
+            {#each tracks as track, i (i)}
+              <label class="check">
+                <input type="checkbox" checked={!without.includes(i)} onchange={(e) => use(i, e.currentTarget.checked)} />
+                <span class="track"><span class="file" title={track.name}>{track.name}</span><span class="when">{format(track.points[0][0], true)} · {count(placedBy(i))}</span></span>
+              </label>
+            {/each}
+          </div>
+        </fieldset>
+      {/if}
+      {#if far}<p>{plural(far, '1 track from other days is left out.', '{0} tracks from other days are left out.')}</p>{/if}
+      {#if skipped.length}
+        <details>
+          <summary>{plural(skipped.length, '1 file is not used', '{0} files are not used')}</summary>
+          <ul>{#each skipped as reason, i (i)}<li>{said(reason)}</li>{/each}</ul>
+        </details>
       {/if}
       <label>{t('Fill gaps in the track up to')}
         <select bind:value={gap}>
@@ -259,6 +334,7 @@
         <path d={profile.area} fill="var(--sel)" fill-opacity="0.16" />
         <path d={profile.line} fill="none" stroke="var(--sel)" stroke-width="2.5" vector-effect="non-scaling-stroke" />
       </svg>
+      {#each spans.slice(1) as s (s.from)}<span class="cut" style:left="{s.left}%"></span>{/each}
       {#each pins as p (p.path)}
         <span class={['pin', { hit: p.hit }]} style:left="{p.left}%" style:top="{p.top}%">
           {#if previews}<span class="shot"><Thumb path={p.path} /></span>{/if}
@@ -304,6 +380,16 @@
   .check { flex-direction: row; align-items: center; gap: 10px; }
   .check input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); flex: none; }
   select, input[type='datetime-local'] { min-height: 40px; box-sizing: border-box; width: 100%; padding: 0 10px; border: 1px solid var(--muted); border-radius: 4px; background: var(--panel); color: inherit; font: inherit; font-weight: 400; }
+  fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+  legend { padding: 0; font-weight: 600; }
+  .tracks { flex: none; max-height: 216px; overflow: auto; border: 1px solid var(--line); border-radius: 4px; }
+  .tracks label { padding: 4px 8px; }
+  .track { display: flex; flex-direction: column; min-width: 0; }
+  .file { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .when { font-size: 13px; font-weight: 400; color: var(--muted); }
+  details { color: var(--muted); }
+  summary { cursor: pointer; }
+  ul { margin: 4px 0 0; padding-left: 20px; overflow-wrap: anywhere; }
   .preview { width: 110px; }
   .hint { color: var(--warnink); font-weight: 600; }
   .hint:not(:empty) { background: var(--warn); padding: 4px 8px; border-radius: 4px; }
@@ -313,6 +399,7 @@
   .small { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
   .timeline { position: relative; height: 110px; margin-top: 30px; }
   .timeline svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .cut { position: absolute; top: 0; bottom: 0; border-left: 2px dashed var(--muted); }
   .pin { position: absolute; bottom: 0; width: 2px; margin-left: -1px; background: var(--warnink); }
   .pin.hit { background: var(--ink); }
   .shot { position: absolute; left: -21px; bottom: 100%; width: 44px; box-sizing: border-box; border: 2px solid var(--warnink); border-radius: 4px; font-size: 0; }

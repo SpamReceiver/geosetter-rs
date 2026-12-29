@@ -28,7 +28,8 @@ An independent project, not affiliated with or endorsed by GeoSetter. See [Ackno
 **Match photos to a GPS track** (desktop app and command line)
 
 - Read GPX, KML, GeoJSON and CSV tracks and place photos by their capture time, with positions and altitudes worked out between track points.
-- In the desktop app: load several track files at once, choose the columns of a CSV file that the app does not recognise, choose the camera time zone, and correct a wrong camera clock with a slider or a reference photo.
+- In the desktop app, choose a folder with tracks: the app picks those from the days of the photos and places each photo by the track that covers its capture time. Tracks that overlap are kept apart, and you can leave out any of them.
+- Also in the desktop app: load several track files at once, choose the columns of a CSV file that the app does not recognise, choose the camera time zone, and correct a wrong camera clock with a slider or a reference photo.
 
 **Correct the capture times** (desktop app)
 
@@ -86,7 +87,7 @@ You can also place photos without the marker: drag them from the list and drop t
 
 Choose **Favorites** to save the marker under a name. Clicking a favorite moves the marker and the map there, ready for **Assign**. A favorite keeps the altitude if the marker came from a photo that has one.
 
-Or place photos by their capture time: choose **Match all to a track** (or select some photos first) and pick GPX, KML, GeoJSON or CSV files, or drop the files on the window.
+Or place photos by their capture time: choose **Match all to a track** (or select some photos first) and pick GPX, KML, GeoJSON or CSV files, or drop the files on the window. To let the app find the right tracks, choose **Match to a track folder** instead.
 
 - Set the camera time zone if the photos did not store one. It is never guessed.
 - If the camera clock was wrong, slide until the photos sit right, or use a reference photo: click where it was taken, or enter the time a clock in it shows.

@@ -40,12 +40,16 @@ export type Saved = { path: string; error: string | null; lost: string[]; photo:
 
 /** Unix seconds, latitude, longitude, altitude. */
 export type TrackPoint = [number, number, number, number | null];
+/** The points of one track file. */
+export type Track = { name: string; points: TrackPoint[] };
+/** `skipped` tells why files of a folder were left out, `far` counts its tracks from other days than the photos. */
+export type Loaded = { tracks: Track[]; skipped: string[]; far: number };
 /** `zone` is for times that do not store one. */
 export type Columns = { time: string; lat: string; lon: string; ele: string | null; zone: string | null; delimiter: number };
 /** The header and first lines of a CSV file, and the columns recognised by their name. */
 export type Layout = { names: string[]; rows: string[][]; time: string | null; lat: string | null; lon: string | null; ele: string | null; delimiter: number };
 export type Shot = { path: string; taken: string | null; zone: string | null };
-export type Match = { path: string; time: number | null; position: LatLon | null; ele: number | null };
+export type Match = { path: string; time: number | null; position: LatLon | null; ele: number | null; /** Index of the track; null also between two tracks. */ track: number | null };
 export type Pass = { time: number; metres: number };
 
 /** `address` is empty for coordinates; `area` is the south, north, west and east edge. */
@@ -55,8 +59,9 @@ export type Place = { name: string; address: string; at: LatLon; area: [number, 
 export type Progress = [number, number];
 type OnProgress = (progress: Progress) => void;
 
-export async function pickFolder(): Promise<string | null> {
-  return open({ directory: true });
+/** `start` is the folder that the window shows first. */
+export async function pickFolder(start?: string): Promise<string | null> {
+  return open({ directory: true, defaultPath: start || undefined });
 }
 const TRACKS = ['gpx', 'kml', 'json', 'geojson', 'csv'];
 export async function pickTracks(): Promise<string[] | null> {
@@ -98,17 +103,22 @@ export const save = (changes: Change[], onProgress: OnProgress) =>
   invoke<Saved[]>('save', { changes, progress: new Channel(onProgress) });
 /** What to ask about a CSV file; null if nothing is unclear, and for other files. */
 export const unclearCsv = (path: string) => invoke<Layout | null>('unclear_csv', { path });
-/** `columns` answers `unclearCsv`, by path. */
-export const loadTrack = (paths: string[], columns: Record<string, Columns> = {}) =>
-  invoke<TrackPoint[]>('load_track', { paths, columns });
-export const matchTrack = (shots: Shot[], correction: number, maxGap: number) =>
-  invoke<Match[]>('match_track', { shots, correction, maxGap });
+export const trackFiles = (folder: string) => invoke<string[]>('track_files', { folder });
+/** Whether the folder holds tracks but no photos. */
+export const onlyTracks = (folder: string) => invoke<boolean>('only_tracks', { folder });
+/** `columns` answers `unclearCsv`, by path. With `shots`, files without a track and tracks from other days are left out.
+    `stopReading` ends it with null. */
+export const loadTracks = (paths: string[], columns: Record<string, Columns> = {}, shots: Shot[] | null = null, onProgress: OnProgress = () => {}) =>
+  invoke<Loaded | null>('load_track', { paths, columns, shots, progress: new Channel(onProgress) });
+/** `without` holds the indexes of the tracks to leave out. */
+export const matchTrack = (shots: Shot[], correction: number, maxGap: number, without: number[]) =>
+  invoke<Match[]>('match_track', { shots, correction, maxGap, without });
 /** New times and UTC offsets, null where there can be none. `slow` is how many seconds the camera clock was behind.
     With `to`, times are converted from the zone of each shot to that one. */
 export const correctTimes = (shots: Shot[], slow: number, to: string | null) =>
   invoke<([string, string | null] | null)[]>('correct_times', { shots, slow, to });
-export const trackTimeAt = (at: LatLon, near: number, maxGap: number) =>
-  invoke<Pass | null>('track_time_at', { at, near, maxGap });
+export const trackTimeAt = (at: LatLon, near: number, maxGap: number, without: number[]) =>
+  invoke<Pass | null>('track_time_at', { at, near, maxGap, without });
 /** Sends `text` to the service, unless it holds coordinates. `language` stays here and picks among the names found. */
 export const findPlace = (text: string, service: string, language: string) =>
   invoke<Place[]>('find_place', { text, service, language });

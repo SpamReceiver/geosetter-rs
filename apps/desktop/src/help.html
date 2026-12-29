@@ -127,7 +127,7 @@
   <p>If you carried a GPS logger or a phone that recorded your way, photos can be placed by their capture time.</p>
   <ol>
     <li>Select the photos, or select none to use all of them.</li>
-    <li>Choose <b>Match … to a track</b> at the top and pick one or more GPX, KML, GeoJSON or CSV files. Or drag the files from your file manager onto the window.</li>
+    <li>Choose <b>Match … to a track</b> at the top and pick one or more GPX, KML, GeoJSON or CSV files. Or drag the files from your file manager onto the window. To let the app find the right tracks itself, see <a href="#trackfolder">Match photos to a folder of tracks</a>.</li>
     <li>Choose the <b>Camera time zone</b> if the app asks for it. It asks only if photos did not store one.</li>
     <li>Check on the map that the photos sit where you took them.</li>
     <li>Choose <b>Set … positions</b>, then <b>Review and save</b> in the main window.</li>
@@ -154,8 +154,32 @@
     <li>Choose the <b>Time column</b>, <b>Latitude column</b> and <b>Longitude column</b>, and the <b>Altitude column</b> if there is one. Then choose <b>Use these columns</b>.</li>
     <li>If the times in the file have no time zone, choose the <b>Time zone of the track</b>. Many loggers record in UTC; choose UTC+00:00 for them. The app never guesses it.</li>
     <li>Date and time must be in one column, like <code>2026-05-31 14:30:00</code>, <code>2026/05/31 14:30:00</code> or <code>31.05.2026 14:30:00</code>. Positions must be decimal degrees.</li>
-    <li>Your choice is remembered on this computer and offered for the next file with the same columns.</li>
+    <li>Your choice is remembered on this computer and offered for the next file with the same columns. If you open several files with the same columns, it counts for all of them.</li>
   </ul>
+</section>
+
+<section id="trackfolder" title="Match photos to a folder of tracks">
+  <p>If you keep your tracks in one folder, for example one file per day, you do not need to pick the right ones.</p>
+  <ol>
+    <li>Select the photos, or select none to use all of them.</li>
+    <li>Choose <b>Match to a track folder</b> at the top and pick the folder. Or drag the folder from your file manager onto the window; it must not contain photos.</li>
+    <li>Go on as with a single track. See <a href="#track">Match photos to a track</a>.</li>
+  </ol>
+  <h3>Which tracks are used</h3>
+  <ul>
+    <li>The app reads all GPX, KML, GeoJSON and CSV files directly in the folder, not those in its subfolders. If that takes too long, choose <b>Stop</b>.</li>
+    <li>Tracks that were not recorded within a day of any photo are left out. If the camera clock was wrong by more than that, <a href="#times">correct the capture times</a> first, or pick the track files themselves.</li>
+    <li>Files that hold no usable track are left out too. <b>… files are not used</b> tells why.</li>
+    <li>If the app does not recognise the columns of a CSV file, it asks for them. <b>Skip this file</b> or <b>Skip these … files</b> goes on without them.</li>
+  </ul>
+  <h3>Several tracks at the same time</h3>
+  <ul>
+    <li>Each photo is placed by the track that covers its capture time. If several do, the one with points closest before and after that time counts.</li>
+    <li><b>Tracks to use</b> lists the tracks with their start and the number of photos that each one places. Untick a track that you do not want, for example one that somebody else recorded.</li>
+    <li>The time between the end of one track and the start of the next is filled like a gap in a track, up to the same length.</li>
+    <li>On the timeline, a dashed line marks a longer time without a track, such as a night, that is cut out.</li>
+  </ul>
+  <p>The list also appears when you pick several track files yourself.</p>
 </section>
 
 <section id="times" title="Correct the capture times">
@@ -249,6 +273,7 @@
   <p>The app starts the way you left it. It remembers:</p>
   <ul>
     <li>the last folder, and reads its photos again, including new ones; if that takes too long, choose <b>Stop</b></li>
+    <li>the folder with tracks chosen last, where <b>Match to a track folder</b> starts</li>
     <li>whether <b>Only without location</b> is on</li>
     <li>whether <b>Photo positions</b>, <b>Selected direction</b>, <b>Other directions</b>, <b>Favorites</b> and <b>Follow photo</b> are on</li>
     <li>the size and place of the main window and the photo window, the list and the areas next to the map</li>
