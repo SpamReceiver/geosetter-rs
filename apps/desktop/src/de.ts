@@ -52,7 +52,6 @@ export const de = {
   'Explains what you are doing now (F1)': 'Erklärt, was Sie gerade tun (F1)',
 
   // Buttons above the map
-  'Map and photos': 'Karte und Fotos',
   'Marker and photo location': 'Marker und Fotostandort',
   'Assign to 1 photo': '1 Foto zuweisen',
   'Assign to {0} photos': '{0} Fotos zuweisen',

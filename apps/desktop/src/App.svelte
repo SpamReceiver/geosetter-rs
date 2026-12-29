@@ -625,7 +625,7 @@
   <div class="work" inert={!!busy}>
   <header>
     <div class="buttons">
-      <button title={t('Choose the folder with your photos')} onclick={choose}><FolderOpenIcon size={16} /><span class="label">{t('Open folder')}</span></button>
+      <button title={t('Choose the folder with your photos')} onclick={choose}><FolderOpenIcon size={16} /><span class={{ label: folder }}>{t('Open folder')}</span></button>
     </div>
     <h1 title={folder}>{folder ? folder.split(/[\\/]/).filter(Boolean).at(-1) : 'geosetter-rs'}</h1>
     <div class="buttons" role="group" aria-label={t('Marker and photo location')}>
