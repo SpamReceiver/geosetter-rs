@@ -3,8 +3,8 @@
 //! All work happens on a copy in the same folder. The copy only takes the
 //! place of the original after it has been checked and flushed to disk.
 //!
-//! On drives that cannot give the copy the creation date of the original, the original file
-//! stays and receives the content of the copy (`overwrite`). It is the only place that opens
+//! Linux and some network drives cannot give the copy the creation date of the original.
+//! There the original file stays and receives the content of the copy (`overwrite`). It is the only place that opens
 //! an original for writing, and complete files with both contents exist meanwhile.
 use crate::attrs::{self, Dates};
 #[cfg(windows)]
@@ -169,6 +169,37 @@ fn keep_rights(copy: &Path, path: &Path, _: &Original) -> Result<Vec<String>> {
     Ok(Vec::new())
 }
 
+/// Whether the content of a file can be changed without changing another file as well. Backup
+/// programs give unchanged files a second name instead of copying them, and a cut-off save
+/// can leave the `_original` like that.
+fn may_overwrite(path: &Path) -> bool {
+    let file = OpenOptions::new().read(true).write(true).open(path);
+    match file {
+        Ok(file) => names(&file).is_ok_and(|n| n == 1),
+        // A write-protected photo is replaced. Anything else is reported by `overwrite`.
+        Err(e) => e.kind() != io::ErrorKind::PermissionDenied,
+    }
+}
+
+#[cfg(unix)]
+fn names(file: &fs::File) -> io::Result<u64> {
+    Ok(std::os::unix::fs::MetadataExt::nlink(&file.metadata()?))
+}
+
+#[cfg(windows)]
+fn names(file: &fs::File) -> io::Result<u64> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION,
+    };
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    // SAFETY: the handle is open and `info` outlives the call.
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle().cast(), &mut info) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(info.nNumberOfLinks.into())
+}
+
 /// Changes the content of an open file and checks it.
 fn fill(file: &mut fs::File, content: &[u8]) -> Result<()> {
     file.rewind()?;
@@ -195,6 +226,7 @@ fn read_open(file: &mut fs::File) -> io::Result<Vec<u8>> {
 /// A cut-off save can leave the photo damaged, but never the only complete file: the finished
 /// copy is next to it, and the first original too.
 fn overwrite(new: Temp, path: &Path, old: &Original, content: &[u8]) -> Result<Vec<String>> {
+    // Checked again under the open file below; a second name must never be written through.
     // Both copies come first, so that nothing is touched if one of them fails.
     keep_rights(&new.0, path, old)?;
     let backup = backup_path(path)?;
@@ -205,7 +237,7 @@ fn overwrite(new: Temp, path: &Path, old: &Original, content: &[u8]) -> Result<V
         copy(path, &old.content, &tmp.0)?;
         lost = keep_rights(&tmp.0, path, old)?;
         flush(&tmp.0)?;
-        old.dates.give(&tmp.0);
+        let _ = old.dates.set(&tmp.0);
         patiently("create backup", || fs::rename(&tmp.0, &backup))?;
     }
     let saved = Temp(saved_path(path)?);
@@ -219,6 +251,9 @@ fn overwrite(new: Temp, path: &Path, old: &Original, content: &[u8]) -> Result<V
     let open = || -> Result<fs::File> {
         ready?;
         let mut file = patiently("open original", || options.open(path))?;
+        if names(&file)? != 1 {
+            bail!("the file has got a second name; nothing written");
+        }
         if read_open(&mut file)? != old.content {
             bail!("file was changed by another program; nothing written");
         }
@@ -239,7 +274,7 @@ fn overwrite(new: Temp, path: &Path, old: &Original, content: &[u8]) -> Result<V
             );
         }
         Ok(Some((e, true))) => {
-            old.dates.give(path);
+            let _ = old.dates.set(path);
             e
         }
         Err(e) => e,
@@ -265,7 +300,7 @@ fn install(new: Temp, path: &Path, old: &Original) -> Result<Vec<String>> {
         copy(path, &old.content, &tmp.0)?;
         lost.extend(attrs::carry_over(path, &old.meta, &tmp.0)?);
         flush(&tmp.0)?;
-        old.dates.give(&tmp.0);
+        let _ = old.dates.set(&tmp.0);
         fs::rename(&tmp.0, &backup).context("create backup")?;
     }
     flush_folder(path);
@@ -451,7 +486,7 @@ fn replace_dated(
     if patiently("read original again", || fs::read(path))? != old.content {
         bail!("file was changed by another program; nothing written");
     }
-    let mut lost = if old.dates.need_original(&tmp.0) {
+    let mut lost = if old.dates.need_original(&tmp.0) && may_overwrite(path) {
         overwrite(tmp, path, &old, &after)?
     } else {
         install(tmp, path, &old)?
@@ -529,6 +564,43 @@ mod overwriting {
         // Some drives show the older one of the creation and the modification date.
         old.dates.give(&f);
         assert_eq!(fs::metadata(&f).unwrap().created().ok(), created);
+    }
+
+    /// Linux cannot set a creation date, so only the original file has the old one.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn keeps_the_creation_date_on_linux() {
+        let (f, old, new) = start("linux");
+        drop(new);
+        let created = old.meta.created().ok();
+        std::thread::sleep(Duration::from_secs(3));
+        let edit = |text: &'static str| move |copy: &Path| Ok(fs::write(copy, text)?);
+        assert_eq!(replace(&f, edit("second")).unwrap(), [""; 0]);
+        assert_eq!(fs::metadata(&f).unwrap().created().ok(), created);
+        assert_eq!(fs::read(backup_path(&f).unwrap()).unwrap(), old.content);
+        assert_eq!(replace(&f, edit("third")).unwrap(), [""; 0]);
+        assert_eq!(fs::read(backup_path(&f).unwrap()).unwrap(), old.content);
+        assert_eq!(files(&f), ["a.jpg", "a.jpg_original"]);
+    }
+
+    #[test]
+    fn never_writes_through_a_second_name() {
+        let (f, old, new) = start("names");
+        assert!(may_overwrite(&f));
+        let other = f.with_file_name("backup.jpg");
+        if fs::hard_link(&f, &other).is_err() {
+            return; // this drive has no second names
+        }
+        // Some servers do not tell how many names a file has.
+        #[cfg(unix)]
+        assert!(!may_overwrite(&f));
+        if !may_overwrite(&f) {
+            overwrite(new, &f, &old, b"new").unwrap_err();
+            std::thread::sleep(Duration::from_secs(3));
+            replace(&f, |copy| Ok(fs::write(copy, "new")?)).unwrap();
+            assert_eq!(fs::read(&f).unwrap(), b"new");
+            assert_eq!(fs::read(&other).unwrap(), old.content);
+        }
     }
 
     #[test]
@@ -609,7 +681,7 @@ mod tests {
         let dates = Dates {
             modified: never,
             accessed: never,
-            created: never,
+            created: Some(never),
         };
         let kept = replace_dated(&f, dates, |copy| Ok(fs::write(copy, "new")?));
         assert_eq!(kept.unwrap(), ["the drive did not keep the file date"]);
@@ -636,7 +708,7 @@ mod tests {
             // Without a stored creation date, servers show one that moves with every change.
             dates.set(&f).unwrap();
             std::thread::sleep(Duration::from_secs(12));
-            let stored = fs::metadata(&f).unwrap().created().unwrap() == dates.created;
+            let stored = fs::metadata(&f).unwrap().created().unwrap() == dates.created.unwrap();
             let probe = f.with_file_name("probe.jpg");
             fs::write(&probe, "new").unwrap();
             let _ = dates.set(&probe);

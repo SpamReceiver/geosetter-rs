@@ -2,7 +2,7 @@
 //!
 //! | | Windows | macOS | Linux |
 //! |---|---|---|---|
-//! | created | yes, or by `safe::overwrite` | same | not settable by any program |
+//! | created | yes, or by `safe::overwrite` | same | by `safe::overwrite` |
 //! | modified, accessed | yes | yes | yes |
 //! | permissions | ACL, by `ReplaceFileW` | mode | mode, ACL |
 //! | owner, group | `ReplaceFileW` | yes | yes |
@@ -38,8 +38,8 @@ fn open(path: &Path) -> Result<File> {
 pub struct Dates {
     pub modified: SystemTime,
     pub accessed: SystemTime,
-    #[cfg(any(target_os = "macos", windows))]
-    pub created: SystemTime,
+    /// Not every file system has it.
+    pub created: Option<SystemTime>,
 }
 
 impl Dates {
@@ -47,8 +47,7 @@ impl Dates {
         Ok(Self {
             modified: meta.modified()?,
             accessed: meta.accessed()?,
-            #[cfg(any(target_os = "macos", windows))]
-            created: meta.created()?,
+            created: meta.created().ok(),
         })
     }
 
@@ -65,30 +64,24 @@ impl Dates {
         self.arrived(file)
     }
 
-    /// Whether only the original file itself can keep the creation date, because a new file on
-    /// this drive shows when it was made, whatever it is told. `file` is new and was given
-    /// these dates. Linux cannot set the date at all, so there it is not asked for.
+    /// Whether only the original file itself can keep the creation date, because a new file
+    /// shows when it was made, whatever it is told. That is so everywhere on Linux and on some
+    /// network drives. `file` is new and was given these dates.
     pub fn need_original(&self, file: &Path) -> bool {
-        #[cfg(any(target_os = "macos", windows))]
-        {
-            let created = || fs::metadata(file).and_then(|m| m.created()).ok();
-            let fits = |t: Option<SystemTime>| t.is_some_and(|t| close(t, self.created));
-            let first = created();
-            if fits(first) {
-                return false;
-            }
-            std::thread::sleep(Duration::from_millis(250));
-            let _ = self.set(file);
-            let second = created();
-            // A server that stores no creation date shows another one, which moves with every
-            // change. The original would not keep it either.
-            !fits(second) && first == second
+        let created = || fs::metadata(file).and_then(|m| m.created()).ok();
+        let fits = |t| !lost(t, self.created);
+        let first = created();
+        if fits(first) {
+            return false;
         }
-        #[cfg(not(any(target_os = "macos", windows)))]
-        {
-            let _ = file;
-            false
-        }
+        // Only a network drive can need the time.
+        let wait = if cfg!(target_os = "linux") { 10 } else { 250 };
+        std::thread::sleep(Duration::from_millis(wait));
+        let _ = self.set(file);
+        let second = created();
+        // A server that stores no creation date shows another one, which moves with every
+        // change. The original would not keep it either.
+        !fits(second) && first == second
     }
 
     pub fn set(&self, file: &Path) -> Result<()> {
@@ -96,15 +89,13 @@ impl Dates {
         let mut times = FileTimes::new()
             .set_modified(self.modified)
             .set_accessed(self.accessed);
-        #[cfg(target_os = "macos")]
-        {
+        #[cfg(any(target_os = "macos", windows))]
+        if let Some(created) = self.created {
+            #[cfg(target_os = "macos")]
             use std::os::darwin::fs::FileTimesExt;
-            times = times.set_created(self.created);
-        }
-        #[cfg(windows)]
-        {
+            #[cfg(windows)]
             use std::os::windows::fs::FileTimesExt;
-            times = times.set_created(self.created);
+            times = times.set_created(created);
         }
         open(file)?.set_times(times).context("set file dates")
     }
@@ -113,11 +104,13 @@ impl Dates {
         let Ok(now) = fs::metadata(file) else {
             return false;
         };
-        let modified = now.modified().is_ok_and(|t| close(t, self.modified));
-        #[cfg(any(target_os = "macos", windows))]
-        let modified = modified && now.created().is_ok_and(|t| close(t, self.created));
-        modified
+        now.modified().is_ok_and(|t| close(t, self.modified))
+            && !lost(now.created().ok(), self.created)
     }
+}
+
+fn lost(now: Option<SystemTime>, before: Option<SystemTime>) -> bool {
+    before.is_some_and(|before| !now.is_some_and(|now| close(now, before)))
 }
 
 fn close(a: SystemTime, b: SystemTime) -> bool {
