@@ -1,6 +1,6 @@
 # Code signing with SignPath
 
-Releases are signed only after a maintainer has done this setup. Until then, every build is unsigned and works as before.
+**Not in use:** the project has no signing certificate, and all builds are unsigned. These steps are kept in case that changes. Signing also needs a "Code signing policy" section in the main README; [SignPath's terms](https://signpath.org/terms) say what belongs in it.
 
 ## Setup, once
 

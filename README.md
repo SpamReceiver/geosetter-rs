@@ -134,7 +134,7 @@ To find a spot, type a place, an address or coordinates into the field on the ma
 
 It installs for the current user, needs no administrator rights and brings its own ExifTool. Remove it under **Settings > Apps** in Windows.
 
-Download it from the [releases](../../releases). For a test build, or if there is no release yet, open the newest [Windows installer run](../../actions/workflows/installer.yml) and download the artifact (needs a GitHub login). The installer is not code-signed yet, so Windows warns before it starts. See the [code signing policy](#code-signing-policy).
+Download it from the [releases](../../releases). For a test build, or if there is no release yet, open the newest [Windows installer run](../../actions/workflows/installer.yml) and download the artifact (needs a GitHub login). The installer is not code-signed, so Windows warns before it starts: choose **More info**, then **Run anyway**. You can [check the download](#checking-a-download) first.
 
 To build it on Windows:
 
@@ -183,20 +183,14 @@ Every push to `main` and every pull request is checked for formatting, linted an
 3. The release workflow repeats all checks, builds the command line tool for each system and the Windows installer, and creates a **draft** release with checksums and build provenance.
 4. Try the files, then publish the draft on GitHub.
 
-To check a download: `gh attestation verify <file> --repo <owner>/<repo>`
+## Checking a download
 
-The files are not code-signed yet, so Windows and macOS show a warning. The Windows installer can be signed through SignPath once that is set up: [.signpath/README.md](.signpath/README.md).
+No file is code-signed, so Windows and macOS cannot name a publisher and show a warning. What you can check instead is that a file was built from this repository by GitHub Actions:
 
-## Code signing policy
+- With the [GitHub command line tool](https://cli.github.com): `gh attestation verify <file> --repo SpamReceiver/geosetter-rs`
+- Or compare the file's SHA-256 checksum with `SHA256SUMS` in the release. In PowerShell: `Get-FileHash <file>`. This finds a damaged download, but not a release that was tampered with.
 
-**No file is signed yet.** The project plans to use the free code signing for open-source projects. Once SignPath Foundation has accepted it, this applies to the Windows installer, the desktop app in it and its uninstaller:
-
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
-
-- Signed files are built from this repository by GitHub Actions, from a version tag on `main`. Every signing request is approved by hand.
-- Committers, reviewers and approvers: [SpamReceiver](https://github.com/SpamReceiver). Changes proposed by anyone else are reviewed before they are merged.
-- ExifTool in the installer comes unchanged from its author and is not signed by this project. The command line tool and the files for macOS and Linux are not signed.
-- Report a signed file that looks wrong as described in [SECURITY.md](SECURITY.md).
+ExifTool in the installer comes unchanged from its author. Report a file that looks wrong as described in [SECURITY.md](SECURITY.md).
 
 Privacy: the app loads maps and looks up places on the internet, and sends no photos. The [privacy statement](PRIVACY.md) lists every connection.
 
