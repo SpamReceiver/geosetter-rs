@@ -54,6 +54,28 @@ pub fn instant(taken: &str, zone: &str) -> Result<i64> {
     Ok(self::zone(zone)?.to_timestamp(local)?.as_second())
 }
 
+/// A corrected capture time and, if the zone is known, its UTC offset. `slow` is the number of seconds
+/// that the camera clock was behind. `zones` are the one the camera was set to and the one to store.
+pub fn corrected(
+    taken: &str,
+    slow: i64,
+    zones: Option<(&str, &str)>,
+) -> Result<(String, Option<String>)> {
+    const FORMAT: &str = "%Y:%m:%d %H:%M:%S";
+    let local = jiff::civil::DateTime::strptime(FORMAT, taken.trim())
+        .with_context(|| format!("bad capture time {taken:?}"))?;
+    let shift = jiff::SignedDuration::from_secs(slow);
+    let Some((from, to)) = zones else {
+        return Ok((local.checked_add(shift)?.strftime(FORMAT).to_string(), None));
+    };
+    let time = self::zone(from)?.to_timestamp(local)?.checked_add(shift)?;
+    let time = time.to_zoned_datetime(self::zone(to)?);
+    Ok((
+        time.strftime(FORMAT).to_string(),
+        Some(time.strftime("%:z").to_string()),
+    ))
+}
+
 /// `Z`, an offset or the name of a time zone.
 pub(crate) fn zone(name: &str) -> Result<jiff::tz::TimeZone> {
     match name.trim() {
@@ -105,7 +127,7 @@ fn plan_texts(tool: &str, photo: &Path, texts: &Texts) -> Result<Vec<Set>> {
             }
         }
     }
-    let taken = match texts.contains_key("taken") {
+    let taken = match texts.contains_key("taken") || texts.contains_key("offset") {
         true => read_info(tool, photo)?.taken,
         false => None,
     };
@@ -754,6 +776,25 @@ mod tests {
         assert_eq!(at(winter, "-03:30") - at(winter, "UTC"), 12_600);
         assert!(instant("0000:00:00 00:00:00", "UTC").is_err());
         assert!(instant(summer, "Nowhere/Land").is_err());
+    }
+
+    #[test]
+    fn corrects_times() {
+        let taken = "2026:07:31 23:30:00";
+        let berlin = "Europe/Berlin";
+        let to = |slow, zones| {
+            let (time, offset) = corrected(taken, slow, zones).unwrap();
+            format!("{time}{}", offset.unwrap_or_default())
+        };
+        assert_eq!(to(3600, None), "2026:08:01 00:30:00");
+        assert_eq!(to(-86_400, None), "2026:07:30 23:30:00");
+        assert_eq!(
+            to(0, Some((berlin, "Asia/Tokyo"))),
+            "2026:08:01 06:30:00+09:00"
+        );
+        assert_eq!(to(0, Some((berlin, berlin))), "2026:07:31 23:30:00+02:00");
+        assert_eq!(to(0, Some(("Z", "-03:30"))), "2026:07:31 20:00:00-03:30");
+        assert!(corrected("0000:00:00 00:00:00", 0, None).is_err());
     }
 
     #[test]

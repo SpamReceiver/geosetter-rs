@@ -102,6 +102,10 @@ export const loadTrack = (paths: string[], columns: Record<string, Columns> = {}
   invoke<TrackPoint[]>('load_track', { paths, columns });
 export const matchTrack = (shots: Shot[], correction: number, maxGap: number) =>
   invoke<Match[]>('match_track', { shots, correction, maxGap });
+/** New times and UTC offsets, null where there can be none. `slow` is how many seconds the camera clock was behind.
+    With `to`, times are converted from the zone of each shot to that one. */
+export const correctTimes = (shots: Shot[], slow: number, to: string | null) =>
+  invoke<([string, string | null] | null)[]>('correct_times', { shots, slow, to });
 export const trackTimeAt = (at: LatLon, near: number, maxGap: number) =>
   invoke<Pass | null>('track_time_at', { at, near, maxGap });
 /** Sends `text` to the service, unless it holds coordinates. `language` stays here and picks among the names found. */

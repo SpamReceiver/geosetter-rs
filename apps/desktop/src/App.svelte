@@ -3,6 +3,7 @@
   import ArrowLeftIcon from '@lucide/svelte/icons/arrow-left';
   import ArrowRightIcon from '@lucide/svelte/icons/arrow-right';
   import CircleQuestionMarkIcon from '@lucide/svelte/icons/circle-question-mark';
+  import ClockIcon from '@lucide/svelte/icons/clock';
   import CompassIcon from '@lucide/svelte/icons/compass';
   import CrosshairIcon from '@lucide/svelte/icons/crosshair';
   import FocusIcon from '@lucide/svelte/icons/focus';
@@ -35,6 +36,7 @@
   import Search from './Search.svelte';
   import Match from './Match.svelte';
   import Thumb from './Thumb.svelte';
+  import Times, { type NewTime } from './Times.svelte';
   import Divider from './Divider.svelte';
 
   // `remove` takes the old location out, `at` is a new position, `view` a new view point,
@@ -65,6 +67,7 @@
   let withPlaces = $state(true); // remove the names of places too
   let help = $state(''); // the open help topic
   let styling = $state(false);
+  let timing = $state(false);
   let matching = $state.raw<{ track: TrackPoint[]; names: string } | null>(null);
   // A CSV file whose columns the person is asked for. `answer` gets null if they cancel.
   let asked = $state.raw<{ path: string; layout: Layout; answer: (columns: CsvColumns | null) => void } | null>(null);
@@ -92,7 +95,8 @@
       const direction = turned?.degrees ?? old.direction;
       const texts = change?.texts ?? {};
       const taken = texts.taken?.now ?? p.taken;
-      return { ...p, taken, at, view, ele, direction, magnetic: p.magnetic && !turned, turned, moved, texts, changed: !!change };
+      const offset = texts.offset?.now ?? p.offset;
+      return { ...p, taken, offset, at, view, ele, direction, magnetic: p.magnetic && !turned, turned, moved, texts, changed: !!change };
     }),
   );
   let focused = $derived(shown.find((p) => p.path === selected.at(-1)));
@@ -390,15 +394,31 @@
 
   function editText(path: string, id: string, edit: Edit) {
     past = [...past, pending];
-    const { texts, ...others } = pending[path] ?? {};
+    pending = withText(pending, path, id, edit);
+    message = '';
+  }
+
+  function setTimes(times: NewTime[]) {
+    past = [...past, pending];
+    let next = pending;
+    for (const { path, taken, offset } of times) {
+      const old = shown.find((p) => p.path === path)!;
+      next = withText(next, path, 'taken', { label: 'Taken', was: old.taken ?? '', now: taken, values: [taken] });
+      if (offset) next = withText(next, path, 'offset', { label: 'Time zone', was: old.offset ?? '', now: offset, values: [offset] });
+    }
+    pending = next;
+    message = '';
+  }
+
+  function withText(changes: Pending, path: string, id: string, edit: Edit): Pending {
+    const { texts, ...others } = changes[path] ?? {};
     const was = texts?.[id]?.was ?? edit.was;
     const { [id]: _, ...rest } = texts ?? {};
     // Typing the old text again is no change.
     const now = edit.now === was ? rest : { ...rest, [id]: { ...edit, was } };
-    const next = { ...pending, [path]: { ...others, ...(Object.keys(now).length && { texts: now }) } };
+    const next = { ...changes, [path]: { ...others, ...(Object.keys(now).length && { texts: now }) } };
     if (!Object.keys(next[path]).length) delete next[path];
-    pending = next;
-    message = '';
+    return next;
   }
 
   function click(at: LatLon, reach: number) {
@@ -462,7 +482,7 @@
   function openHelp() {
     const searching = document.activeElement?.closest('.search');
     const reading = document.activeElement?.closest('[aria-label="Metadata"]');
-    help = matching || asked ? 'track' : styling ? 'style' : reviewing ? 'save' : searching ? 'search' : aiming ? 'direction' : reading ? 'areas' : 'start';
+    help = matching || asked ? 'track' : timing ? 'times' : styling ? 'style' : reviewing ? 'save' : searching ? 'search' : aiming ? 'direction' : reading ? 'areas' : 'start';
   }
 
   function key(e: KeyboardEvent) {
@@ -517,8 +537,8 @@
       photos = photos.map((p) => {
         const now = written.get(p.path);
         if (!now) return p;
-        const { at: position, view, direction, magnetic, ele, taken } = now;
-        return reread.get(p.path) ?? { ...p, position, view, direction, magnetic, ele, taken, removable: p.removable || now.moved };
+        const { at: position, view, direction, magnetic, ele, taken, offset } = now;
+        return reread.get(p.path) ?? { ...p, position, view, direction, magnetic, ele, taken, offset, removable: p.removable || now.moved };
       });
       pending = Object.fromEntries(Object.entries(pending).filter(([path]) => !done.has(path)));
       past = [];
@@ -548,6 +568,7 @@
     <button disabled={!toMatch.length} title="Place photos by their capture time along a GPS track" onclick={openTrack}>
       <RouteIcon size={16} />Match {selected.length ? `${toMatch.length} selected` : 'all'} to a track
     </button>
+    <button disabled={!toMatch.length} title="Correct the capture times of the selected photos, or of all if none is selected" onclick={() => { aiming = false; timing = true; }}><ClockIcon size={16} />Correct times</button>
     <button title="Choose the folder with your photos" onclick={choose}><FolderOpenIcon size={16} />Open folder</button>
     <button title="Explains what you are doing now (F1)" onclick={openHelp}><CircleQuestionMarkIcon size={16} />Help</button>
   </header>
@@ -692,6 +713,10 @@
 
 {#if matching}
   <Match photos={toMatch} {...matching} onapply={applyMatch} onhelp={openHelp} onclose={() => (matching = null)} />
+{/if}
+
+{#if timing}
+  <Times photos={toMatch} {focused} onapply={setTimes} onhelp={openHelp} onclose={() => (timing = false)} />
 {/if}
 
 {#if styling}

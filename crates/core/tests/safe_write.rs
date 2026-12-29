@@ -468,6 +468,13 @@ fn corrects_the_capture_time() {
     let tags = exif::metadata("exiftool", &f).unwrap();
     assert_eq!(tags["DateTimeOriginal"], ["2026:05:01 11:00:05"]);
     assert_eq!(tags["CreateDate"], ["2026:05:01 11:00:05"]);
+    edit(
+        &f,
+        &[("taken", &["2026:05:01 18:00:05"]), ("offset", &["+09:00"])],
+    );
+    let info = exif::read_info("exiftool", &f).unwrap();
+    assert_eq!(info.taken.as_deref(), Some("2026:05:01 18:00:05"));
+    assert_eq!(info.offset.as_deref(), Some("+09:00"));
 }
 
 #[test]
@@ -497,6 +504,10 @@ fn edits_raw_files_in_the_sidecar() {
     assert_eq!(info.offset.as_deref(), Some("+02:00"));
     let utc = exif::instant("2026:05:01 09:00:05", "Z").unwrap();
     assert_eq!(exif::taken("exiftool", &raw, None).unwrap(), (utc, false));
+    edit(&raw, &[("offset", &["-03:30"])]);
+    let info = exif::read_info("exiftool", &raw).unwrap();
+    assert_eq!(info.taken.as_deref(), Some("2026:05:01 11:00:05"));
+    assert_eq!(info.offset.as_deref(), Some("-03:30"));
     edit(&raw, &[("title", &[])]);
     let tags = exif::metadata("exiftool", &raw).unwrap();
     assert!(!tags.contains_key("Title"));

@@ -2,7 +2,8 @@
 use anyhow::{bail, Context, Result};
 use std::collections::BTreeMap;
 
-/// New values by field: `title`, `description`, `keywords`, `artist`, `copyright` or `taken`.
+/// New values by field: `title`, `description`, `keywords`, `artist`, `copyright`, `taken` or `offset`,
+/// the UTC offset of the capture time.
 /// Only keywords and artists can have more than one value. A field without values is removed.
 pub type Texts = BTreeMap<String, Vec<String>>;
 
@@ -83,12 +84,15 @@ const STORED: [&str; 3] = [
     "XMP-exif:DateTimeDigitized",
     "XMP-xmp:CreateDate",
 ];
+const OFFSET: &str = "ExifIFD:OffsetTimeOriginal";
+/// Belongs to `ExifIFD:CreateDate`.
+const OFFSET_STORED: &str = "ExifIFD:OffsetTimeDigitized";
 const IPTC_DATE: &str = "IPTC:DateCreated";
 const IPTC_TIME: &str = "IPTC:TimeCreated";
 
 /// Every tag that `plan` looks at or writes.
 pub(crate) fn keys() -> Vec<&'static str> {
-    let mut out = vec![CHARSET, TAKEN, IPTC_DATE, IPTC_TIME];
+    let mut out = vec![CHARSET, TAKEN, OFFSET, OFFSET_STORED, IPTC_DATE, IPTC_TIME];
     out.extend(TAKEN_XMP);
     out.extend(STORED);
     for f in &FIELDS {
@@ -126,6 +130,7 @@ pub(crate) fn plan(
     taken: Option<&str>,
 ) -> Result<Vec<Set>> {
     let mut out = Vec::new();
+    let (mut new_time, mut new_offset) = (None, None);
     for (id, values) in texts {
         let values: Vec<String> = values
             .iter()
@@ -138,11 +143,14 @@ pub(crate) fn plan(
         {
             bail!("{id} contains a control character");
         }
-        if id == "taken" {
-            let [new] = &values[..] else {
+        if id == "taken" || id == "offset" {
+            let [value] = &values[..] else {
                 bail!("the capture time cannot be removed");
             };
-            plan_time(new, sidecar, have, taken, &mut out)?;
+            match id == "taken" {
+                true => new_time = Some(value.clone()),
+                false => new_offset = Some(value.clone()),
+            }
             continue;
         }
         let field = FIELDS
@@ -153,6 +161,11 @@ pub(crate) fn plan(
             bail!("{id} can only have one value");
         }
         plan_text(field, values, sidecar, have, &mut out);
+    }
+    if new_time.is_some() || new_offset.is_some() {
+        let time = new_time.as_deref().or(taken);
+        let time = time.context("the photo has no capture time")?;
+        plan_time(time, new_offset.as_deref(), sidecar, have, taken, &mut out)?;
     }
     Ok(out)
 }
@@ -196,8 +209,10 @@ fn plan_text(field: &Field, values: Vec<String>, sidecar: bool, have: &Stored, o
     });
 }
 
+/// `offset` replaces the UTC offset, for example `+02:00`.
 fn plan_time(
     new: &str,
+    offset: Option<&str>,
     sidecar: bool,
     have: &Stored,
     old: Option<&str>,
@@ -206,23 +221,37 @@ fn plan_time(
     if !matches!(split_time(new), Some((_, ""))) {
         bail!("bad capture time {new:?}");
     }
+    if let Some(o) = offset {
+        let shape = o.len() == 6 && o.as_bytes()[3] == b':' && o.starts_with(['+', '-']);
+        if !shape || crate::exif::zone(o).is_err() {
+            bail!("bad UTC offset {o:?}");
+        }
+    }
     let mut set = |key, value| {
         out.push(Set {
             key,
             values: vec![value],
         });
     };
-    // Fractions and offset stay as they are.
+    // Fractions stay as they are, and so does the offset unless there is a new one.
     let rest = |key: &str| {
-        let value = have.get(key)?.first()?;
-        Some(split_time(value).map_or("", |(_, rest)| rest))
+        let old = have.get(key).and_then(|v| split_time(v.first()?));
+        let old = old.map_or("", |(_, rest)| rest);
+        let (fraction, zone) = old.split_at(old.find(['+', '-', 'Z']).unwrap_or(old.len()));
+        // A sidecar has no other place for the offset.
+        let wanted = !zone.is_empty() || sidecar && TAKEN_XMP.contains(&key);
+        let zone = offset.filter(|_| wanted).unwrap_or(zone);
+        format!("{fraction}{zone}")
     };
     if !sidecar {
         set(TAKEN, new.to_owned());
+        if let Some(o) = offset {
+            set(OFFSET, o.to_owned());
+        }
     }
     for key in TAKEN_XMP {
         if sidecar || have.contains_key(key) {
-            set(key, format!("{new}{}", rest(key).unwrap_or("")));
+            set(key, format!("{new}{}", rest(key)));
         }
     }
     for key in STORED {
@@ -231,7 +260,11 @@ fn plan_time(
             .and_then(|v| split_time(v.first()?))
             .is_some_and(|(time, _)| Some(time) == old);
         if same && !(sidecar && !key.starts_with("XMP")) {
-            set(key, format!("{new}{}", rest(key).unwrap_or("")));
+            set(key, format!("{new}{}", rest(key)));
+            if let Some(o) = offset.filter(|_| key == STORED[0] && have.contains_key(OFFSET_STORED))
+            {
+                set(OFFSET_STORED, o.to_owned());
+            }
         }
     }
     if !sidecar {
@@ -240,7 +273,8 @@ fn plan_time(
             set(IPTC_DATE, date.to_owned());
         }
         if let Some(old) = have.get(IPTC_TIME).and_then(|v| v.first()) {
-            let offset = old.get(8..).unwrap_or("");
+            let old = old.get(8..).unwrap_or("");
+            let offset = offset.filter(|_| !old.is_empty()).unwrap_or(old);
             set(IPTC_TIME, format!("{}{offset}", time.trim()));
         }
     }
@@ -347,11 +381,40 @@ mod tests {
     }
 
     #[test]
+    fn a_new_offset_reaches_every_copy() {
+        let have = stored(&[
+            ("ExifIFD:CreateDate", "2026:05:01 12:00:05"),
+            ("ExifIFD:OffsetTimeDigitized", "+02:00"),
+            ("XMP-photoshop:DateCreated", "2026:05:01 12:00:05"),
+            ("XMP-xmp:CreateDate", "2026:05:01 12:00:05.37+02:00"),
+            ("IPTC:TimeCreated", "12:00:05+02:00"),
+        ]);
+        assert_eq!(
+            planned("offset", &["+09:00"], false, &have),
+            [
+                "-ExifIFD:DateTimeOriginal=2026:05:01 12:00:05",
+                "-ExifIFD:OffsetTimeOriginal=+09:00",
+                "-XMP-photoshop:DateCreated=2026:05:01 12:00:05",
+                "-ExifIFD:CreateDate=2026:05:01 12:00:05",
+                "-ExifIFD:OffsetTimeDigitized=+09:00",
+                "-XMP-xmp:CreateDate=2026:05:01 12:00:05.37+09:00",
+                "-IPTC:TimeCreated=12:00:05+09:00"
+            ]
+        );
+        assert_eq!(
+            planned("offset", &["-03:30"], true, &Stored::new())[0],
+            "-XMP-exif:DateTimeOriginal=2026:05:01 12:00:05-03:30"
+        );
+    }
+
+    #[test]
     fn refuses_what_cannot_be_written() {
         for (id, values) in [
             ("taken", vec![]),
             ("taken", vec!["2026:02:30 12:00:00"]),
             ("taken", vec!["2026:02:03 12:00:00+01:00"]),
+            ("offset", vec!["+02:00"]), // without a capture time
+            ("offset", vec!["Europe/Berlin"]),
             ("title", vec!["a", "b"]),
             ("title", vec!["a\0b"]),
             ("Model", vec!["a"]),
