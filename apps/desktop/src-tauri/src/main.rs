@@ -74,9 +74,9 @@ fn writing<T>(work: impl FnOnce() -> T) -> T {
     work()
 }
 
-/// The points of the track files opened last, sorted by time.
+/// The points of each track file opened last, sorted by time.
 #[derive(Default)]
-struct Track(Mutex<Vec<Point>>);
+struct Tracks(Mutex<Vec<Vec<Point>>>);
 
 #[derive(Serialize)]
 struct Photo {
@@ -159,6 +159,8 @@ struct Match {
     time: Option<i64>,
     position: Option<(f64, f64)>,
     ele: Option<f64>,
+    /// Index of the track it was found on; `None` also between two tracks.
+    track: Option<usize>,
 }
 
 #[derive(Serialize)]
@@ -535,66 +537,149 @@ fn unclear_csv(path: PathBuf) -> Result<Option<Layout>, String> {
     }))
 }
 
-/// `columns` belongs to the CSV files whose layout was unclear.
+#[derive(Serialize)]
+struct Loaded {
+    tracks: Vec<Line>,
+    /// Files of a folder that hold no usable track, each with the reason.
+    skipped: Vec<String>,
+    /// How many tracks of a folder were left out because no photo was taken around their time.
+    far: usize,
+}
+
+#[derive(Serialize)]
+struct Line {
+    name: String,
+    points: Vec<Row>,
+}
+
+#[tauri::command(async)]
+fn track_files(folder: PathBuf) -> Result<Vec<PathBuf>, String> {
+    track::files(&folder).map_err(|e| format!("cannot read the folder: {e}"))
+}
+
+/// Whether a folder holds tracks but no photos.
+#[tauri::command(async)]
+fn only_tracks(folder: PathBuf) -> bool {
+    track::files(&folder).is_ok_and(|t| !t.is_empty()) && list(&folder).is_ok_and(|p| p.is_empty())
+}
+
+/// Whether a photo was taken at most a day before or after the track. The day leaves room for an
+/// unknown time zone and for the correction of the camera clock.
+fn is_near(points: &[Point], times: &[i64]) -> bool {
+    const DAY: i64 = 24 * 60 * 60;
+    let Some((first, last)) = points.first().zip(points.last()) else {
+        return false;
+    };
+    let range = first.time - DAY..=last.time + DAY;
+    times.iter().any(|t| range.contains(t))
+}
+
+/// `columns` belongs to the CSV files whose layout was unclear. `shots` is given for a whole folder:
+/// it can hold other files and tracks of other days, which are then left out instead of failing.
+/// Returns `None` if the user stopped.
 #[tauri::command(async)]
 fn load_track(
     paths: Vec<PathBuf>,
-    mut columns: HashMap<PathBuf, Columns>,
-    track: State<Track>,
-) -> Result<Vec<Row>, String> {
-    let mut points = Vec::new();
-    for path in &paths {
-        let name = path.file_name().unwrap_or_default().to_string_lossy();
-        let chosen = columns.remove(path).map(|c| track::CsvColumns {
-            time: c.time,
-            lat: c.lat,
-            lon: c.lon,
-            ele: c.ele,
+    columns: HashMap<PathBuf, Columns>,
+    shots: Option<Vec<Shot>>,
+    progress: Channel<Progress>,
+    stop: State<Stop>,
+    tracks: State<Tracks>,
+) -> Result<Option<Loaded>, String> {
+    stop.0.store(false, Relaxed);
+    let total = paths.len();
+    let read = |path: PathBuf| {
+        let name = file_name(&path);
+        let chosen = columns.get(&path).map(|c| track::CsvColumns {
+            time: c.time.clone(),
+            lat: c.lat.clone(),
+            lon: c.lon.clone(),
+            ele: c.ele.clone(),
             delimiter: c.delimiter,
-            zone: c.zone,
+            zone: c.zone.clone(),
         });
-        let loaded = track::load(path, chosen.as_ref()).map_err(|e| format!("{name}: {e:#}"))?;
+        let loaded = track::load(&path, chosen.as_ref()).map_err(|e| format!("{name}: {e:#}"))?;
         if loaded.is_empty() {
             return Err(format!("{name}: no points with a time"));
         }
-        points.extend(loaded);
+        Ok((name, loaded))
+    };
+    let results = each(paths, to_window(progress), || stop.0.load(Relaxed), read);
+    if results.len() < total {
+        return Ok(None);
     }
-    points.sort_by_key(|p| p.time);
-    let out = points
-        .iter()
-        .map(|p| (p.time, p.lat, p.lon, p.ele))
-        .collect();
-    *track.0.lock().map_err(|e| e.to_string())? = points;
-    Ok(out)
+    let times: Option<Vec<i64>> = shots.map(|shots| shots.iter().filter_map(taken_at).collect());
+    let mut out = Loaded {
+        tracks: Vec::new(),
+        skipped: Vec::new(),
+        far: 0,
+    };
+    let mut kept = Vec::new();
+    for result in results {
+        match (result, &times) {
+            (Ok((_, points)), Some(times)) if !is_near(&points, times) => out.far += 1,
+            (Ok((name, points)), _) => {
+                let row = |p: &Point| (p.time, p.lat, p.lon, p.ele);
+                out.tracks.push(Line {
+                    name,
+                    points: points.iter().map(row).collect(),
+                });
+                kept.push(points);
+            }
+            (Err(e), Some(_)) => out.skipped.push(e),
+            (Err(e), None) => return Err(e),
+        }
+    }
+    *tracks.0.lock().map_err(|e| e.to_string())? = kept;
+    Ok(Some(out))
 }
 
-fn find(shot: Shot, points: &[Point], correction: i64, max_gap: i64) -> Match {
+/// Unix seconds. Without a time zone, the time counts as UTC, which is up to 14 hours off.
+fn taken_at(shot: &Shot) -> Option<i64> {
+    let zone = shot.zone.as_deref().unwrap_or("Z");
+    exif::instant(shot.taken.as_deref()?, zone).ok()
+}
+
+/// The tracks in use. The others stay in the list, but empty, so that the indexes do not change.
+fn used<'a>(tracks: &'a [Vec<Point>], without: &[usize]) -> Vec<&'a [Point]> {
+    let points = |(i, points): (usize, &'a Vec<Point>)| match without.contains(&i) {
+        true => &[],
+        false => points.as_slice(),
+    };
+    tracks.iter().enumerate().map(points).collect()
+}
+
+fn find(shot: Shot, tracks: &[&[Point]], correction: i64, max_gap: i64) -> Match {
     let time = shot
         .taken
         .zip(shot.zone)
         .and_then(|(taken, zone)| exif::instant(&taken, &zone).ok())
         .map(|t| t + correction);
-    let at = time.and_then(|t| track::locate(points, t, max_gap));
+    let at = time.and_then(|t| track::locate_any(tracks, t, max_gap));
     Match {
         path: shot.path,
         time,
-        position: at.map(|p| (p.lat, p.lon)),
-        ele: at.and_then(|p| p.ele),
+        position: at.map(|(_, p)| (p.lat, p.lon)),
+        ele: at.and_then(|(_, p)| p.ele),
+        track: at.and_then(|(track, _)| track),
     }
 }
 
-/// `correction` is the number of seconds that the camera clock was slow.
+/// `correction` is the number of seconds that the camera clock was slow, `without` holds the indexes
+/// of the tracks to leave out.
 #[tauri::command(async)]
 fn match_track(
     shots: Vec<Shot>,
     correction: i64,
     max_gap: i64,
-    track: State<Track>,
+    without: Vec<usize>,
+    tracks: State<Tracks>,
 ) -> Result<Vec<Match>, String> {
-    let points = track.0.lock().map_err(|e| e.to_string())?;
+    let tracks = tracks.0.lock().map_err(|e| e.to_string())?;
+    let tracks = used(&tracks, &without);
     Ok(shots
         .into_iter()
-        .map(|s| find(s, &points, correction, max_gap))
+        .map(|s| find(s, &tracks, correction, max_gap))
         .collect())
 }
 
@@ -617,16 +702,18 @@ fn correct_times(
     shots.into_iter().map(correct).collect()
 }
 
-/// When the track passed a place, preferring the pass closest to `near`.
+/// When a track passed a place, preferring the pass closest to `near`.
 #[tauri::command(async)]
 fn track_time_at(
     at: (f64, f64),
     near: i64,
     max_gap: i64,
-    track: State<Track>,
+    without: Vec<usize>,
+    tracks: State<Tracks>,
 ) -> Result<Option<Pass>, String> {
-    let points = track.0.lock().map_err(|e| e.to_string())?;
-    Ok(track::time_at(&points, at, near, max_gap).map(|(time, metres)| Pass { time, metres }))
+    let tracks = tracks.0.lock().map_err(|e| e.to_string())?;
+    let tracks = used(&tracks, &without);
+    Ok(track::time_at(&tracks, at, near, max_gap).map(|(time, metres)| Pass { time, metres }))
 }
 
 /// Looks up coordinates, a place or an address. Only the text is sent, and only for places and addresses.
@@ -684,7 +771,7 @@ fn main() {
         .manage(Opened::default())
         .manage(Rest::default())
         .manage(Stop::default())
-        .manage(Track::default())
+        .manage(Tracks::default())
         .manage(Finder::default())
         .manage(Viewed::default())
         .on_window_event(|window, event| {
@@ -708,6 +795,8 @@ fn main() {
             metadata,
             save,
             unclear_csv,
+            track_files,
+            only_tracks,
             load_track,
             match_track,
             track_time_at,
@@ -737,7 +826,7 @@ mod tests {
                 taken: taken.map(Into::into),
                 zone: zone.map(Into::into),
             };
-            let m = find(shot, &points, correction, 300);
+            let m = find(shot, &[&points], correction, 300);
             (m.time.map(|t| t - start), m.position)
         };
         // The camera showed 12:00:40, but was ten seconds slow.
@@ -747,6 +836,54 @@ mod tests {
         // An unknown time zone is never taken for UTC.
         assert_eq!(at(taken, None, 0), (None, None));
         assert_eq!(at(None, Some("Z"), 0), (None, None));
+    }
+
+    #[test]
+    fn leaves_out_tracks_of_other_days() {
+        let hour = 3600;
+        let track = [100 * hour, 110 * hour].map(|time| Point {
+            time,
+            lat: 0.0,
+            lon: 0.0,
+            ele: None,
+        });
+        assert!(is_near(&track, &[0, 105 * hour]));
+        assert!(is_near(&track, &[76 * hour]) && is_near(&track, &[134 * hour]));
+        assert!(!is_near(&track, &[75 * hour, 135 * hour]));
+        assert!(!is_near(&track, &[]) && !is_near(&[], &[0]));
+    }
+
+    #[test]
+    fn unused_tracks_keep_their_place() {
+        let point = |lat| Point {
+            time: 5,
+            lat,
+            lon: 0.0,
+            ele: None,
+        };
+        let tracks = [vec![point(1.0)], vec![point(2.0)]];
+        let at = |without: &[usize]| track::locate_any(&used(&tracks, without), 5, 60);
+        assert_eq!(at(&[]), Some((Some(0), point(1.0))));
+        assert_eq!(at(&[0]), Some((Some(1), point(2.0))));
+        assert_eq!(at(&[0, 1]), None);
+    }
+
+    #[test]
+    fn tells_track_folders_from_photo_folders() {
+        let dir = std::env::temp_dir().join(format!("geosetter-tracks-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("folder.gpx")).unwrap();
+        assert!(!only_tracks(dir.clone()));
+        for name in ["b.GPX", "a.csv", ".hidden.gpx", "notes.txt"] {
+            std::fs::write(dir.join(name), "").unwrap();
+        }
+        assert_eq!(
+            track_files(dir.clone()).unwrap(),
+            [dir.join("a.csv"), dir.join("b.GPX")]
+        );
+        assert!(only_tracks(dir.clone()));
+        std::fs::write(dir.join("p.jpg"), "").unwrap();
+        assert!(!only_tracks(dir.clone()));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

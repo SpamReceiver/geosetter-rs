@@ -1,17 +1,21 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
-  import { loadTrack, type Columns, type Layout } from './api';
+  import { loadTracks, type Columns, type Layout } from './api';
   import Zone from './Zone.svelte';
-  import { said, t } from './i18n.svelte';
+  import { plural, said, t } from './i18n.svelte';
 
   type Props = {
     path: string;
     layout: Layout;
+    /** How many files have these columns. */
+    files: number;
+    /** The files can be left out, because others are read as well. */
+    skippable: boolean;
     /** Called once, with null if the file is not to be read. */
     onclose: (columns: Columns | null) => void;
     onhelp: () => void;
   };
-  let { path, layout, onclose, onhelp }: Props = $props();
+  let { path, layout, files, skippable, onclose, onhelp }: Props = $props();
 
   // The choice for each kind of file, so that the next one from the same device needs no work.
   const KEY = 'csv-columns';
@@ -55,7 +59,7 @@
     const columns = { time, lat, lon, ele: ele || null, zone: zoned ? null : zone, delimiter: layout.delimiter };
     checking = true;
     try {
-      await loadTrack([path], { [path]: columns });
+      await loadTracks([path], { [path]: columns });
     } catch (e) {
       wrong = said(e);
       return;
@@ -76,6 +80,7 @@
   <form onsubmit={use} onchange={() => (wrong = '')}>
     <h2 id="columns-title">{t('Columns of {0}', path.split(/[\\/]/).at(-1)!)}</h2>
     <p>{t('The app could not tell what each column of this file holds, or its times have no time zone.')}</p>
+    {#if files > 1}<p>{t('Your choice counts for all {0} files with these columns.', files)}</p>{/if}
     <div class="scroll">
       <table>
         <thead>
@@ -96,7 +101,7 @@
     <p class="wrong" aria-live="polite">{wrong}</p>
     <div class="actions">
       <button type="button" class="help" title="F1" onclick={onhelp}>{t('Help')}</button>
-      <button type="button" onclick={() => dialog.close()}>{t('Cancel')}</button>
+      <button type="button" onclick={() => dialog.close()}>{skippable ? plural(files, 'Skip this file', 'Skip these {0} files') : t('Cancel')}</button>
       <button class="primary" disabled={!ready || checking}>{t('Use these columns')}</button>
     </div>
   </form>

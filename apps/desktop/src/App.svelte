@@ -7,6 +7,7 @@
   import CompassIcon from '@lucide/svelte/icons/compass';
   import CrosshairIcon from '@lucide/svelte/icons/crosshair';
   import FocusIcon from '@lucide/svelte/icons/focus';
+  import FolderClockIcon from '@lucide/svelte/icons/folder-clock';
   import FolderOpenIcon from '@lucide/svelte/icons/folder-open';
   import ImageIcon from '@lucide/svelte/icons/image';
   import ImageUpIcon from '@lucide/svelte/icons/image-up';
@@ -23,7 +24,7 @@
   import StarIcon from '@lucide/svelte/icons/star';
   import TablePropertiesIcon from '@lucide/svelte/icons/table-properties';
   import Undo2Icon from '@lucide/svelte/icons/undo-2';
-  import { ask, beforeExit, folderReady, isTrack, loadTrack, onDrop, openFolder, pickFolder, pickTracks, readRest, save, stopReading, unclearCsv, type Columns as CsvColumns, type LatLon, type Layout, type Photo, type Place, type Progress, type TrackPoint } from './api';
+  import { ask, beforeExit, folderReady, isTrack, loadTracks, onDrop, onlyTracks, openFolder, pickFolder, pickTracks, readRest, save, stopReading, trackFiles, unclearCsv, type Columns as CsvColumns, type LatLon, type Layout, type Photo, type Place, type Loaded, type Progress } from './api';
   import { aim, formatDirection } from './geo';
   import Areas, { type Edit } from './Areas.svelte';
   import { layout } from './layout.svelte';
@@ -45,6 +46,7 @@
   type Pending = Record<string, { remove?: boolean; at?: LatLon; ele?: number | null; view?: LatLon; texts?: Record<string, Edit> }>;
 
   const READING: Text = 'Reading photos…';
+  const READING_TRACKS: Text = 'Reading track…';
 
   let photos = $state.raw<Photo[]>([]);
   // How many photos of the folder were left out because the reading was stopped.
@@ -69,9 +71,9 @@
   let help = $state(''); // the open help topic
   let styling = $state(false);
   let timing = $state(false);
-  let matching = $state.raw<{ track: TrackPoint[]; names: string } | null>(null);
+  let matching = $state.raw<(Loaded & { names: string }) | null>(null);
   // A CSV file whose columns the person is asked for. `answer` gets null if they cancel.
-  let asked = $state.raw<{ path: string; layout: Layout; answer: (columns: CsvColumns | null) => void } | null>(null);
+  let asked = $state.raw<{ path: string; layout: Layout; files: number; skippable: boolean; answer: (columns: CsvColumns | null) => void } | null>(null);
   // Photos being dragged from the list, with the place of the pointer.
   let carried = $state.raw<{ paths: string[]; x: number; y: number } | null>(null);
   let hovering = $state(false); // files from another program are over the window
@@ -141,6 +143,8 @@
     }),
   );
 
+  let stoppable = $derived(busy === READING || (busy === READING_TRACKS && !asked));
+
   const format = (at: LatLon | null) => (at ? `${at[0].toFixed(5)}, ${at[1].toFixed(5)}` : t('Not set'));
 
   // A report can arrive after the work has ended; it must not bring the bar back.
@@ -180,14 +184,17 @@
   /** Whether something else must be finished first. */
   const locked = () => !!busy || asking || !!document.querySelector('dialog[open]');
 
-  /** Takes a folder or track files dragged from another program. */
+  /** Takes a folder with photos or tracks, or track files, dragged from another program. */
   async function dropped(paths: string[]) {
     if (locked() || !paths.length) return;
     if (paths.every(isTrack)) {
       if (toMatch.length) await useTracks(paths);
       else message = t('Open a folder with photos first, then drop the track files.');
     } else if (paths.length === 1 && (await folderReady(paths[0]).catch(() => false))) {
-      if (await mayLeave()) await openPhotos(paths[0]);
+      if (await onlyTracks(paths[0]).catch(() => false)) {
+        if (toMatch.length) await useTrackFolder(paths[0]);
+        else message = t('Open a folder with photos first, then drop the track files.');
+      } else if (await mayLeave()) await openPhotos(paths[0]);
     } else message = t('Drop one folder with photos, or track files: GPX, KML, GeoJSON or CSV.');
   }
 
@@ -446,26 +453,75 @@
     }
   }
 
-  async function useTracks(picked: string[]) {
+  async function openTrackFolder() {
     try {
-      busy = 'Reading track…';
+      const picked = await pickFolder(session.trackFolder);
+      if (picked) await useTrackFolder(picked);
+    } catch (e) {
+      message = said(e);
+    }
+  }
+
+  async function useTrackFolder(folder: string) {
+    if (!toMatch.some((p) => p.taken)) {
+      message = t('None of these photos has a capture time, so they cannot be matched.');
+      return;
+    }
+    session.trackFolder = folder;
+    try {
+      const files = await trackFiles(folder);
+      if (files.length) await useTracks(files, folder);
+      else message = t('No track files in this folder. The app reads GPX, KML, GeoJSON and CSV.');
+    } catch (e) {
+      message = said(e);
+    }
+  }
+
+  /** With `folder`, files that are no tracks and tracks from other days are left out. */
+  async function useTracks(picked: string[], folder = '') {
+    try {
+      busy = READING_TRACKS;
       message = '';
       const columns: Record<string, CsvColumns> = {};
+      // Files from the same device have the same columns, so each kind is asked for once.
+      const kinds = new globalThis.Map<string, { layout: Layout; paths: string[] }>();
       for (const path of picked) {
-        const layout = await unclearCsv(path);
+        // In a folder, a file that cannot be read is reported with the others that are left out.
+        const layout = await unclearCsv(path).catch((e) => {
+          if (!folder) throw e;
+          return null;
+        });
         if (!layout) continue;
-        const chosen = await new Promise<CsvColumns | null>((answer) => (asked = { path, layout, answer }));
-        asked = null;
-        if (!chosen) return;
-        columns[path] = chosen;
+        const kind = [layout.delimiter, ...layout.names].join('\n');
+        kinds.set(kind, { layout, paths: [...(kinds.get(kind)?.paths ?? []), path] });
       }
-      const track = await loadTrack(picked, columns);
-      const name = picked[0].split(/[\\/]/).at(-1)!;
-      matching = { track, names: picked.length === 1 ? name : t('{0} track files', picked.length) };
+      const left = new Set<string>();
+      for (const { layout, paths } of kinds.values()) {
+        const chosen = await new Promise<CsvColumns | null>(
+          (answer) => (asked = { path: paths[0], layout, files: paths.length, skippable: !!folder, answer }),
+        );
+        asked = null;
+        if (!chosen && !folder) return;
+        for (const path of paths) {
+          if (chosen) columns[path] = chosen;
+          else left.add(path);
+        }
+      }
+      const shots = toMatch.map((p) => ({ path: p.path, taken: p.taken, zone: p.offset }));
+      const found = await loadTracks(picked.filter((p) => !left.has(p)), columns, folder ? shots : null, report);
+      if (!found) return;
+      const name = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1)!;
+      const { tracks, far } = found;
+      if (tracks.length) {
+        const names = tracks.length === 1 ? tracks[0].name : folder ? t('{0} tracks from {1}', tracks.length, name(folder)) : t('{0} track files', tracks.length);
+        matching = { ...found, names };
+      } else if (far) message = t('No track in this folder was recorded within a day of the photos. If the camera clock was that wrong, correct the times first or choose the track files themselves.');
+      else if (found.skipped.length) message = t('No file in this folder holds a usable track: {0}', found.skipped.map(said).join('; '));
     } catch (e) {
       message = said(e);
     } finally {
       busy = '';
+      progress = null;
     }
   }
 
@@ -490,7 +546,7 @@
   function key(e: KeyboardEvent) {
     if (e.key === 'Escape') {
       aiming = false;
-      if (busy === READING) stop();
+      if (stoppable) stop();
     }
     if (e.key !== 'F1') return;
     e.preventDefault();
@@ -569,6 +625,9 @@
     <h1 title={folder}>{folder ? folder.split(/[\\/]/).filter(Boolean).at(-1) : 'geosetter-rs'}</h1>
     <button disabled={!toMatch.length} title={t('Place photos by their capture time along a GPS track')} onclick={openTrack}>
       <RouteIcon size={16} />{selected.length ? t('Match {0} selected to a track', toMatch.length) : t('Match all to a track')}
+    </button>
+    <button disabled={!toMatch.length} title={t('Choose a folder with tracks. Each selected photo, or each one if none is selected, is placed by the track that covers its capture time.')} onclick={openTrackFolder}>
+      <FolderClockIcon size={16} />{t('Match to a track folder')}
     </button>
     <button disabled={!toMatch.length} title={t('Correct the capture times of the selected photos, or of all if none is selected')} onclick={() => { aiming = false; timing = true; }}><ClockIcon size={16} />{t('Correct times')}</button>
     <button title={t('Choose the folder with your photos')} onclick={choose}><FolderOpenIcon size={16} />{t('Open folder')}</button>
@@ -701,7 +760,7 @@
       <span class="count">{t('{0} of {1}', ...progress)}</span>
       <progress aria-label={busy && t(busy)} value={progress[0]} max={progress[1]}></progress>
     {/if}
-    {#if busy === READING}<button class="stop" title={t('Esc')} onclick={stop}>{t('Stop')}</button>{/if}
+    {#if stoppable}<button class="stop" title={t('Esc')} onclick={stop}>{t('Stop')}</button>{/if}
     <button disabled={!!busy || !past.length} title={t('Take back the last change that is not saved yet')} onclick={undo}><Undo2Icon size={16} />{t('Undo last change')}</button>
     <button class="primary" disabled={!!busy || !changes.length} title={t('Check the list of changes, then write them to the photos')} onclick={review}><SaveIcon size={16} />{t('Review and save')}</button>
   </footer>
@@ -713,7 +772,7 @@
 {#if hovering}<p class="hovering">{t('Drop a folder with photos, or track files')}</p>{/if}
 
 {#if asked}
-  {#key asked}<Columns path={asked.path} layout={asked.layout} onclose={asked.answer} onhelp={openHelp} />{/key}
+  {#key asked}<Columns path={asked.path} layout={asked.layout} files={asked.files} skippable={asked.skippable} onclose={asked.answer} onhelp={openHelp} />{/key}
 {/if}
 
 {#if matching}
