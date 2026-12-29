@@ -1,50 +1,18 @@
-//! ExifTool access. Arguments go through stdin, never through a shell.
+//! Reads and writes metadata with ExifTool; see `tool` for how it is run.
 use crate::{
     location::{self, Remove},
     safe,
     text::{self, Set, Stored, Texts},
+    tool,
     track::Point,
 };
 use anyhow::{bail, Context, Result};
 use serde_json::{value::RawValue, Map, Value};
 use std::collections::BTreeMap;
-use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-
-fn run_bytes(tool: &str, args: &[String]) -> Result<(Vec<u8>, String)> {
-    if args.iter().any(|a| a.contains(['\n', '\r'])) {
-        bail!("line break in ExifTool argument");
-    }
-    let mut command = Command::new(tool);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        // CREATE_NO_WINDOW: otherwise the desktop app flashes a console for every call.
-        command.creation_flags(0x0800_0000);
-    }
-    let mut child = command
-        .args(["-charset", "filename=utf8", "-@", "-"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .with_context(|| format!("cannot start {tool}"))?;
-    child
-        .stdin
-        .take()
-        .context("no stdin")?
-        .write_all(args.join("\n").as_bytes())?;
-    let out = child.wait_with_output()?;
-    let messages = String::from_utf8_lossy(&out.stderr).trim().to_owned();
-    if !out.status.success() {
-        bail!("ExifTool: {messages}");
-    }
-    Ok((out.stdout, messages))
-}
 
 fn run(tool: &str, args: &[String]) -> Result<(String, String)> {
-    let (out, messages) = run_bytes(tool, args)?;
+    let (out, messages) = tool::run(tool, args)?;
     Ok((String::from_utf8(out)?, messages))
 }
 
@@ -633,7 +601,7 @@ pub fn thumbnail(tool: &str, photo: &Path) -> Result<Thumbnail> {
 
 /// Another JPEG embedded in a photo, such as `PreviewImage`.
 pub fn embedded(tool: &str, photo: &Path, tag: &str) -> Result<Option<Vec<u8>>> {
-    let (jpeg, _) = run_bytes(tool, &["-b".to_owned(), format!("-{tag}"), arg(photo)?])?;
+    let (jpeg, _) = tool::run(tool, &["-b".to_owned(), format!("-{tag}"), arg(photo)?])?;
     Ok(jpeg.starts_with(&[0xFF, 0xD8]).then_some(jpeg))
 }
 
