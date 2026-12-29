@@ -12,7 +12,7 @@ use geosetter_core::{
 };
 use place::{Finder, Place};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{
     atomic::{AtomicBool, Ordering::Relaxed},
@@ -497,12 +497,63 @@ fn save(changes: Vec<Change>, progress: Channel<Progress>, opened: State<Opened>
 /// Time, latitude, longitude and altitude of a track point.
 type Row = (i64, f64, f64, Option<f64>);
 
+/// How to read a CSV file. The time zone is for times that do not store one.
+#[derive(Deserialize)]
+struct Columns {
+    time: String,
+    lat: String,
+    lon: String,
+    ele: Option<String>,
+    zone: Option<String>,
+    delimiter: u8,
+}
+
+/// What the user needs to see to choose the columns.
+#[derive(Serialize)]
+struct Layout {
+    names: Vec<String>,
+    rows: Vec<Vec<String>>,
+    time: Option<String>,
+    lat: Option<String>,
+    lon: Option<String>,
+    ele: Option<String>,
+    delimiter: u8,
+}
+
+/// The layout of a CSV file whose columns or time zone are unclear; `None` for all other track files.
 #[tauri::command(async)]
-fn load_track(paths: Vec<PathBuf>, track: State<Track>) -> Result<Vec<Row>, String> {
+fn unclear_csv(path: PathBuf) -> Result<Option<Layout>, String> {
+    let layout = track::csv_layout(&path).map_err(|e| format!("{}: {e:#}", file_name(&path)))?;
+    Ok(layout.filter(|l| !l.is_clear()).map(|l| Layout {
+        names: l.names,
+        rows: l.rows,
+        time: l.time,
+        lat: l.lat,
+        lon: l.lon,
+        ele: l.ele,
+        delimiter: l.delimiter,
+    }))
+}
+
+/// `columns` belongs to the CSV files whose layout was unclear.
+#[tauri::command(async)]
+fn load_track(
+    paths: Vec<PathBuf>,
+    mut columns: HashMap<PathBuf, Columns>,
+    track: State<Track>,
+) -> Result<Vec<Row>, String> {
     let mut points = Vec::new();
     for path in &paths {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
-        let loaded = track::load(path, None).map_err(|e| format!("{name}: {e:#}"))?;
+        let chosen = columns.remove(path).map(|c| track::CsvColumns {
+            time: c.time,
+            lat: c.lat,
+            lon: c.lon,
+            ele: c.ele,
+            delimiter: c.delimiter,
+            zone: c.zone,
+        });
+        let loaded = track::load(path, chosen.as_ref()).map_err(|e| format!("{name}: {e:#}"))?;
         if loaded.is_empty() {
             return Err(format!("{name}: no points with a time"));
         }
@@ -637,6 +688,7 @@ fn main() {
             viewed_photo,
             metadata,
             save,
+            unclear_csv,
             load_track,
             match_track,
             track_time_at,

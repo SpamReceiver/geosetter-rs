@@ -1,4 +1,5 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
+import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { confirm, open } from '@tauri-apps/plugin-dialog';
 
@@ -38,6 +39,10 @@ export type Saved = { path: string; error: string | null; lost: string[]; photo:
 
 /** Unix seconds, latitude, longitude, altitude. */
 export type TrackPoint = [number, number, number, number | null];
+/** `zone` is for times that do not store one. */
+export type Columns = { time: string; lat: string; lon: string; ele: string | null; zone: string | null; delimiter: number };
+/** The header and first lines of a CSV file, and the columns recognised by their name. */
+export type Layout = { names: string[]; rows: string[][]; time: string | null; lat: string | null; lon: string | null; ele: string | null; delimiter: number };
 export type Shot = { path: string; taken: string | null; zone: string | null };
 export type Match = { path: string; time: number | null; position: LatLon | null; ele: number | null };
 export type Pass = { time: number; metres: number };
@@ -52,10 +57,18 @@ type OnProgress = (progress: Progress) => void;
 export async function pickFolder(): Promise<string | null> {
   return open({ directory: true });
 }
+const TRACKS = ['gpx', 'kml', 'json', 'geojson', 'csv'];
 export async function pickTracks(): Promise<string[] | null> {
-  const extensions = ['gpx', 'kml', 'json', 'geojson', 'csv'];
-  return open({ multiple: true, filters: [{ name: 'GPS tracks', extensions }] });
+  return open({ multiple: true, filters: [{ name: 'GPS tracks', extensions: TRACKS }] });
 }
+export const isTrack = (path: string) => TRACKS.includes(path.split('.').at(-1)!.toLowerCase());
+/** Files or folders dragged from other programs. `onhover` tells whether they are over the window. */
+export const onDrop = (onhover: (over: boolean) => void, ondrop: (paths: string[]) => void) =>
+  getCurrentWebview().onDragDropEvent(({ payload }) => {
+    if (payload.type === 'over') return;
+    onhover(payload.type === 'enter');
+    if (payload.type === 'drop') ondrop(payload.paths);
+  });
 /** Not `window.confirm`: Tauri replaces it with one that returns a promise, which always counts as yes. */
 export const ask = (question: string, okLabel: string) => confirm(question, { title: 'geosetter-rs', kind: 'warning', okLabel });
 /** Closing the window waits for `mayExit` and is called off if that says no. */
@@ -82,7 +95,11 @@ export const viewedPhoto = () => invoke<ArrayBuffer>('viewed_photo');
 export const metadata = (path: string) => invoke<Record<string, string[]>>('metadata', { path });
 export const save = (changes: Change[], onProgress: OnProgress) =>
   invoke<Saved[]>('save', { changes, progress: new Channel(onProgress) });
-export const loadTrack = (paths: string[]) => invoke<TrackPoint[]>('load_track', { paths });
+/** What to ask about a CSV file; null if nothing is unclear, and for other files. */
+export const unclearCsv = (path: string) => invoke<Layout | null>('unclear_csv', { path });
+/** `columns` answers `unclearCsv`, by path. */
+export const loadTrack = (paths: string[], columns: Record<string, Columns> = {}) =>
+  invoke<TrackPoint[]>('load_track', { paths, columns });
 export const matchTrack = (shots: Shot[], correction: number, maxGap: number) =>
   invoke<Match[]>('match_track', { shots, correction, maxGap });
 export const trackTimeAt = (at: LatLon, near: number, maxGap: number) =>

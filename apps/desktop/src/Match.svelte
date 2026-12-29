@@ -3,6 +3,7 @@
   import { matchTrack, trackTimeAt, type LatLon, type Match, type Photo, type TrackPoint } from './api';
   import Map from './Map.svelte';
   import Thumb from './Thumb.svelte';
+  import Zone from './Zone.svelte';
 
   type Shown = Photo & { at: LatLon | null };
   type Props = {
@@ -16,9 +17,6 @@
   let { photos, track, names, onapply, onhelp, onclose }: Props = $props();
 
   const LIMIT = 180 * 60; // reach of the slider in seconds
-  const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const places = Intl.supportedValuesOf('timeZone');
-  const offsets = ['-12:00', '-11:00', '-10:00', '-09:30', '-09:00', '-08:00', '-07:00', '-06:00', '-05:00', '-04:00', '-03:30', '-03:00', '-02:00', '-01:00', '+00:00', '+01:00', '+02:00', '+03:00', '+03:30', '+04:00', '+04:30', '+05:00', '+05:30', '+05:45', '+06:00', '+06:30', '+07:00', '+08:00', '+08:45', '+09:00', '+09:30', '+10:00', '+10:30', '+11:00', '+12:00', '+12:45', '+13:00', '+14:00'];
 
   let zone = $state('');
   let gap = $state(300);
@@ -211,16 +209,7 @@
     <div class="side">
       {#if unzoned}
         <label>Camera time zone
-          <select bind:value={zone}>
-            <option value="" disabled>Choose…</option>
-            <option value={here}>This computer: {here}</option>
-            <optgroup label="Fixed offset">
-              {#each offsets as o (o)}<option value={o}>UTC{o}</option>{/each}
-            </optgroup>
-            <optgroup label="Places, summer time by date">
-              {#each places as p (p)}{#if p !== here}<option value={p}>{p}</option>{/if}{/each}
-            </optgroup>
-          </select>
+          <Zone bind:value={zone} />
         </label>
         {#if photos.some((p) => p.offset)}<p>Photos that store their own time zone keep it.</p>{/if}
       {:else}

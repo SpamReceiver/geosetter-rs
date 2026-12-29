@@ -10,6 +10,8 @@ function start() {
     showDirection: true,
     showDirections: true,
     showFavorites: false,
+    /** The map moves to the photo selected last. */
+    follow: false,
   };
 }
 

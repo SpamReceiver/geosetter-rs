@@ -17,28 +17,75 @@ pub struct CsvColumns {
     pub lon: String,
     pub ele: Option<String>,
     pub delimiter: u8,
+    /// For times that lack `Z` and an offset: an offset or a name such as `Europe/Berlin`.
+    /// Without it, such times are rejected.
+    pub zone: Option<String>,
 }
 
-/// Times must carry `Z` or an offset; local times are rejected.
+/// What a CSV file looks like, for choosing its columns.
+#[derive(Debug, Default)]
+pub struct CsvLayout {
+    pub names: Vec<String>,
+    /// The first lines below the header.
+    pub rows: Vec<Vec<String>>,
+    /// Columns recognised by their name.
+    pub time: Option<String>,
+    pub lat: Option<String>,
+    pub lon: Option<String>,
+    pub ele: Option<String>,
+    pub delimiter: u8,
+}
+
 fn point(time: &str, lat: f64, lon: f64, ele: Option<f64>) -> Result<Point> {
-    let time: Timestamp = time
-        .trim()
-        .parse()
-        .with_context(|| format!("bad time {time:?}"))?;
+    at(instant(time, None)?, lat, lon, ele)
+}
+
+fn at(time: i64, lat: f64, lon: f64, ele: Option<f64>) -> Result<Point> {
     if !(-90.0..=90.0).contains(&lat) || !(-180.0..=180.0).contains(&lon) {
         bail!("coordinate out of range: {lat}, {lon}");
     }
     Ok(Point {
-        time: time.as_second(),
+        time,
         lat,
         lon,
         ele,
     })
 }
 
-impl CsvColumns {
+/// Unix seconds. A time without `Z` and offset needs a `zone`.
+fn instant(time: &str, zone: Option<&str>) -> Result<i64> {
+    let text = time.trim();
+    if let Ok(stamp) = text.parse::<Timestamp>() {
+        return Ok(stamp.as_second());
+    }
+    let local = local(text).with_context(|| format!("bad time {time:?}"))?;
+    let zone = zone.with_context(|| format!("time {time:?} has no time zone"))?;
+    Ok(crate::exif::zone(zone)?.to_timestamp(local)?.as_second())
+}
+
+/// Year first, or with dots day first. The two orders with slashes cannot be told apart.
+fn local(text: &str) -> Option<jiff::civil::DateTime> {
+    const FORMATS: [&str; 4] = [
+        "%Y/%m/%d %H:%M:%S%.f",
+        "%Y/%m/%d %H:%M",
+        "%d.%m.%Y %H:%M:%S%.f",
+        "%d.%m.%Y %H:%M",
+    ];
+    // Only a date would silently mean midnight.
+    if !text.contains(':') {
+        return None;
+    }
+    text.parse().ok().or_else(|| {
+        FORMATS
+            .iter()
+            .find_map(|f| jiff::civil::DateTime::strptime(f, text).ok())
+    })
+}
+
+impl CsvLayout {
     /// Recognises the delimiter and common English and German column names.
-    pub fn detect(text: &str) -> Result<Self> {
+    pub fn read(text: &str) -> Result<Self> {
+        const ROWS: usize = 3;
         let header = text.lines().next().unwrap_or("");
         let delimiter = b",;\t"
             .iter()
@@ -48,60 +95,107 @@ impl CsvColumns {
         let mut reader = csv::ReaderBuilder::new()
             .delimiter(delimiter)
             .has_headers(false)
-            .from_reader(header.as_bytes());
-        let names = reader.records().next().transpose()?.unwrap_or_default();
+            .flexible(true)
+            .from_reader(text.as_bytes());
+        let mut lines = reader
+            .records()
+            .take(ROWS + 1)
+            .map(|line| Ok(line?.iter().map(|v| v.trim().to_owned()).collect()));
+        let names: Vec<String> = lines.next().transpose()?.unwrap_or_default();
+        let rows = lines.collect::<Result<_>>()?;
         let find = |known: &[&str]| {
             names
                 .iter()
-                .map(str::trim)
                 .find(|n| known.contains(&n.to_lowercase().as_str()))
-                .map(str::to_owned)
-        };
-        let need = |what: &str, known: &[&str]| {
-            find(known).with_context(|| {
-                format!(
-                    "no {what} column found; expected one of: {}",
-                    known.join(", ")
-                )
-            })
+                .cloned()
         };
         Ok(Self {
-            time: need("time", &["time", "timestamp", "datetime", "utc", "zeit"])?,
-            lat: need("latitude", &["lat", "latitude", "breite", "breitengrad"])?,
-            lon: need(
+            time: find(&["time", "timestamp", "datetime", "utc", "zeit"]),
+            lat: find(&["lat", "latitude", "breite", "breitengrad"]),
+            lon: find(&[
+                "lon",
+                "lng",
+                "long",
                 "longitude",
-                &[
-                    "lon",
-                    "lng",
-                    "long",
-                    "longitude",
-                    "laenge",
-                    "länge",
-                    "längengrad",
-                ],
-            )?,
+                "laenge",
+                "länge",
+                "längengrad",
+            ]),
             ele: find(&["ele", "elevation", "alt", "altitude", "hoehe", "höhe"]),
+            names,
+            rows,
             delimiter,
         })
     }
+
+    /// The columns, if all that are needed were recognised.
+    pub fn columns(&self) -> Result<CsvColumns> {
+        let need = |what: &str, found: &Option<String>| {
+            found.clone().with_context(|| {
+                format!(
+                    "no {what} column found; the file has: {}",
+                    self.names.join(", ")
+                )
+            })
+        };
+        Ok(CsvColumns {
+            time: need("time", &self.time)?,
+            lat: need("latitude", &self.lat)?,
+            lon: need("longitude", &self.lon)?,
+            ele: self.ele.clone(),
+            delimiter: self.delimiter,
+            zone: None,
+        })
+    }
+
+    /// Whether the file can be loaded without asking for its columns or its time zone.
+    pub fn is_clear(&self) -> bool {
+        let Ok(columns) = self.columns() else {
+            return false;
+        };
+        let time = self.names.iter().position(|n| *n == columns.time);
+        let first = self.rows.first().zip(time).and_then(|(row, i)| row.get(i));
+        // An empty file is for `load` to report.
+        first.is_none_or(|t| instant(t, None).is_ok())
+    }
+}
+
+/// Reads the header and the first lines of a CSV file; `None` for other formats.
+pub fn csv_layout(path: &Path) -> Result<Option<CsvLayout>> {
+    if extension(path) != "csv" {
+        return Ok(None);
+    }
+    CsvLayout::read(&read_text(path)?).map(Some)
+}
+
+fn extension(path: &Path) -> String {
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+    ext.to_ascii_lowercase()
+}
+
+fn read_text(path: &Path) -> Result<String> {
+    let bytes = std::fs::read(path).with_context(|| format!("read {}", path.display()))?;
+    let text = match String::from_utf8(bytes) {
+        Ok(text) => text,
+        // Spreadsheets often save CSV files in the Windows character set of Western Europe.
+        Err(e) if extension(path) == "csv" => e.as_bytes().iter().map(|&b| b as char).collect(),
+        Err(e) => return Err(e).with_context(|| format!("read {}", path.display())),
+    };
+    Ok(text.trim_start_matches('\u{feff}').to_owned())
 }
 
 /// Without `csv`, the columns of a CSV file are detected from its header.
 pub fn load(path: &Path, csv: Option<&CsvColumns>) -> Result<Vec<Point>> {
-    let text = std::fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?;
-    let text = text.trim_start_matches('\u{feff}');
-    let ext = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or("")
-        .to_ascii_lowercase();
+    let text = read_text(path)?;
+    let text = text.as_str();
+    let ext = extension(path);
     let mut points = match ext.as_str() {
         "gpx" => gpx(text)?,
         "kml" => kml(text)?,
         "json" | "geojson" => geojson(text)?,
         "csv" => match csv {
             Some(cols) => from_csv(text, cols)?,
-            None => from_csv(text, &CsvColumns::detect(text)?)?,
+            None => from_csv(text, &CsvLayout::read(text)?.columns()?)?,
         },
         _ => bail!("unsupported track format: {ext:?}"),
     };
@@ -227,12 +321,13 @@ fn from_csv(text: &str, cols: &CsvColumns) -> Result<Vec<Point>> {
     let mut out = Vec::new();
     for row in reader.records() {
         let row = row?;
+        let time = instant(&row[t], cols.zone.as_deref())?;
         let ele = el
             .and_then(|i| row.get(i))
             .filter(|s| !s.trim().is_empty())
             .map(number)
             .transpose()?;
-        out.push(point(&row[t], number(&row[la])?, number(&row[lo])?, ele)?);
+        out.push(at(time, number(&row[la])?, number(&row[lo])?, ele)?);
     }
     Ok(out)
 }
@@ -349,12 +444,61 @@ mod tests {
     #[test]
     fn detects_csv_columns() {
         let text = "Zeit;Breite;Länge;Höhe\n2026-05-01T10:00:00Z;1,5;2,5;300\n";
-        let points = from_csv(text, &CsvColumns::detect(text).unwrap()).unwrap();
+        let points = from_csv(text, &CsvLayout::read(text).unwrap().columns().unwrap()).unwrap();
         assert_eq!(
             (points[0].lat, points[0].lon, points[0].ele),
             (1.5, 2.5, Some(300.0))
         );
-        assert!(CsvColumns::detect("a,b,c\n").is_err());
+        assert!(CsvLayout::read("a,b,c\n").unwrap().columns().is_err());
+    }
+
+    #[test]
+    fn asks_about_unclear_csv_files() {
+        let clear = |text| CsvLayout::read(text).unwrap().is_clear();
+        assert!(clear("time,lat,lon\n2026-05-01T10:00:00Z,1,2\n"));
+        assert!(clear("time,lat,lon\n"));
+        assert!(!clear("time,lat,lon\n2026-05-01 10:00:00,1,2\n"));
+        assert!(!clear("when,lat,lon\n2026-05-01T10:00:00Z,1,2\n"));
+        let layout = CsvLayout::read("Wann;Nord;Länge\n1;2;3\n4;5\n").unwrap();
+        assert_eq!(layout.names, ["Wann", "Nord", "Länge"]);
+        assert_eq!(layout.rows[1], ["4", "5"]);
+        assert_eq!((layout.lat, layout.lon), (None, Some("Länge".into())));
+    }
+
+    #[test]
+    fn csv_times_need_a_zone() {
+        let read = |time: &str, zone: Option<&str>| {
+            let cols = CsvColumns {
+                time: "Wann".into(),
+                lat: "N".into(),
+                lon: "E".into(),
+                ele: None,
+                delimiter: b';',
+                zone: zone.map(Into::into),
+            };
+            from_csv(&format!("Wann;N;E\n{time};1,5;2\n"), &cols).map(|p| p[0].time)
+        };
+        let expected = read("2026-05-01T10:00:00Z", None).unwrap();
+        for time in [
+            "2026-05-01 12:00:00",
+            "2026-05-01T12:00:00.5",
+            "2026/05/01 12:00:00",
+            "01.05.2026 12:00:00",
+            "01.05.2026 12:00",
+        ] {
+            assert_eq!(
+                read(time, Some("Europe/Berlin")).unwrap(),
+                expected,
+                "{time}"
+            );
+            assert!(read(time, None).is_err(), "{time}");
+        }
+        // An offset in the file wins.
+        let own = read("2026-05-01T10:00:00Z", Some("+05:00"));
+        assert_eq!(own.unwrap(), expected);
+        // Neither a date alone nor an unclear order of day and month is guessed.
+        assert!(read("2026-05-01", Some("Z")).is_err());
+        assert!(read("05/01/2026 12:00:00", Some("Z")).is_err());
     }
 
     #[test]
@@ -368,6 +512,7 @@ mod tests {
             lon: "x".into(),
             ele: None,
             delimiter: b';',
+            zone: None,
         };
         let csv_points = from_csv("t;y;x\n2026-05-01T10:00:00Z;1,0;2,0\n", &cols).unwrap();
         assert_eq!(gpx_points, kml_points);

@@ -5,6 +5,7 @@ pub mod location;
 mod rights;
 mod safe;
 pub mod text;
+mod tool;
 pub mod track;
 
 pub use safe::interrupted;

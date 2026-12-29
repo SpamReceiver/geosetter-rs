@@ -45,6 +45,7 @@ fn main() -> Result<()> {
         lon: a.lon_col,
         ele: a.ele_col,
         delimiter: a.delimiter as u8,
+        zone: None,
     };
     let points = track::load(&a.track, Some(&cols))?;
     if points.is_empty() {
