@@ -628,9 +628,19 @@ mod tests {
             let modified = if shift > 0 { now + step } else { now - step };
             let mut dates = Dates::of(&fs::metadata(&f).unwrap()).unwrap();
             dates.modified = modified;
+            dates.accessed = modified; // Samba may show the oldest date as the creation date
             dates.set(&f).unwrap();
             std::thread::sleep(Duration::from_secs(12)); // Windows remembers dates for 10 seconds
             let before = fs::metadata(&f).unwrap();
+            let probe = f.with_file_name("probe.jpg");
+            fs::write(&probe, "new").unwrap();
+            let dates = Dates::of(&before).unwrap();
+            let _ = dates.set(&probe);
+            eprintln!(
+                "{test}: a new file takes it: {}",
+                dates.created_fits(&probe)
+            );
+            fs::remove_file(&probe).unwrap();
             let lost = replace(&f, |copy| Ok(fs::write(copy, "new")?)).unwrap();
             std::thread::sleep(Duration::from_secs(12));
             let after = fs::metadata(&f).unwrap();
