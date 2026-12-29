@@ -284,7 +284,7 @@ export const de = {
   magnetic: 'magnetisch',
   'Edit {0}': '{0} bearbeiten',
   'Double-click to edit': 'Zum Bearbeiten doppelklicken',
-  'Enter date and time like 2026:05:31 14:30:00.': 'Geben Sie Datum und Uhrzeit so ein: 2026:05:31 14:30:00.',
+  Date: 'Datum',
   'Separate keywords with commas.': 'Trennen Sie Stichwörter mit Kommas.',
   'Separate several names with semicolons.': 'Trennen Sie mehrere Namen mit Semikolons.',
   'Shift+Enter starts a new line.': 'Umschalt+Eingabe beginnt eine neue Zeile.',

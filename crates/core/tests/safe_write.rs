@@ -615,3 +615,18 @@ fn writes_place_names() {
     edit(&raw, &names);
     assert_eq!(named(&raw), expected);
 }
+
+#[test]
+fn removes_the_last_iptc_text_of_a_photo() {
+    let f = photo("last place");
+    // The mark for UTF-8 stays, while the version number goes with the last text.
+    exiftool(&["-IPTC:Keywords="], &f);
+    assert_eq!(
+        exif::metadata("exiftool", &f).unwrap()["ApplicationRecordVersion"],
+        ["4"]
+    );
+    remove(&f, Remove::GpsAndPlaces);
+    let tags = exif::metadata("exiftool", &f).unwrap();
+    assert!(!tags.contains_key("City"));
+    assert_eq!(tags["CodedCharacterSet"], ["UTF8"]);
+}

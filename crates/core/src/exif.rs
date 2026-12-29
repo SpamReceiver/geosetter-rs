@@ -158,6 +158,8 @@ fn may_change(key: &str, written: &[&str], removed: Option<Remove>) -> bool {
             "XMPToolkit"
                 | "ExifByteOrder"
                 | "CurrentIPTCDigest"
+                // Of the IPTC format. Goes with the last text, even if a mark such as the character set stays.
+                | "ApplicationRecordVersion"
                 | "ThumbnailOffset"
                 | "PreviewImageStart"
                 | "JpgFromRawStart"
@@ -191,7 +193,6 @@ fn is_filler(key: &str, after: &Map<String, Value>) -> bool {
             "ResolutionUnit",
             "YCbCrPositioning",
         ],
-        "IPTC" => &["ApplicationRecordVersion"],
         "GPS" => &["GPSVersionID"],
         _ => &[],
     };

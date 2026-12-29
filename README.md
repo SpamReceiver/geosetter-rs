@@ -19,7 +19,7 @@ An independent project, not affiliated with or endorsed by GeoSetter. See [Ackno
 - List only the photos without a location.
 - See the last selected photo in a large preview with its metadata, and choose which fields appear.
 - Double-click the preview to open the photo in its own window, for example on a second screen, and zoom and pan in full detail.
-- Edit capture time, title, description, keywords, artist, copyright, city, region, country and country code by double-clicking them. A pencil marks these fields; the others are only shown.
+- Edit capture time, time zone, title, description, keywords, artist, copyright, city, region, country and country code by double-clicking them. A pencil marks these fields; the others are only shown.
 - Choose the map style: streets, light, dark, topographic, satellite, or an own style or tile address. The choice is remembered.
 - One slim bar holds all buttons and leaves the space to the map. Icons are grouped by marker and photo location, direction and quick zoom, and show their name under the mouse. The menus **Tracks and times** and **View** hold the rest.
 - Resize the photo list, the map, the preview and the metadata; hide or move the last two. The layout is remembered.
@@ -141,7 +141,7 @@ The switches **Preview** and **Metadata** in the **View** menu show the last sel
 Double-click a metadata field with a pencil to edit it for the photo shown, or click the pencil. Enter or a click elsewhere keeps the text, Esc drops it. Like a new position, it is written with **Review and save**.
 
 - A photo can hold the same text several times. XMP is always written, and EXIF where it has such a field. IPTC and the fields of Windows are updated if the photo has them; a copy that cannot hold the new text is removed.
-- The capture time keeps its UTC offset. Copies of it change along. Matching to a track uses the new time at once.
+- Date, time and time zone have pickers. A place as time zone is stored as its UTC offset on the date of the photo. A new capture time keeps the offset. Copies change along. Matching to a track uses the new time at once.
 - For RAW files, the text goes to the XMP sidecar. A text stored in the RAW file itself can be replaced there, but not removed.
 - Keyword hierarchies of other programs are not changed.
 
