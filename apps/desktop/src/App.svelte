@@ -22,10 +22,11 @@
   import RadarIcon from '@lucide/svelte/icons/radar';
   import RouteIcon from '@lucide/svelte/icons/route';
   import SaveIcon from '@lucide/svelte/icons/save';
+  import SignpostIcon from '@lucide/svelte/icons/signpost';
   import StarIcon from '@lucide/svelte/icons/star';
   import TablePropertiesIcon from '@lucide/svelte/icons/table-properties';
   import Undo2Icon from '@lucide/svelte/icons/undo-2';
-  import { ask, beforeExit, folderReady, isTrack, loadTracks, onDrop, onlyTracks, openFolder, pickFolder, pickTracks, readRest, save, stopReading, trackFiles, unclearCsv, type Columns as CsvColumns, type LatLon, type Layout, type Photo, type Place, type Loaded, type Progress } from './api';
+  import { ask, beforeExit, folderReady, isTrack, loadTracks, onDrop, onlyTracks, openFolder, pickFolder, pickTracks, placeNames, readRest, save, stopReading, trackFiles, unclearCsv, type Columns as CsvColumns, type LatLon, type Layout, type Names, type Photo, type Place, type Loaded, type Progress } from './api';
   import { aim, formatDirection } from './geo';
   import Areas, { type Edit } from './Areas.svelte';
   import { layout } from './layout.svelte';
@@ -46,6 +47,9 @@
   // `remove` takes the old location out, `at` is a new position, `view` a new view point,
   // `texts` the edited metadata fields.
   type Pending = Record<string, { remove?: boolean; at?: LatLon; ele?: number | null; view?: LatLon; texts?: Record<string, Edit> }>;
+
+  /** The names of places with their labels, the most precise first. */
+  const NAMES: [keyof Names, Text][] = [['city', 'City'], ['state', 'Region'], ['country', 'Country'], ['countryCode', 'Country code']];
 
   const READING: Text = 'Reading photos…';
   const READING_TRACKS: Text = 'Reading track…';
@@ -101,7 +105,8 @@
       const texts = change?.texts ?? {};
       const taken = texts.taken?.now ?? p.taken;
       const offset = texts.offset?.now ?? p.offset;
-      return { ...p, taken, offset, at, view, ele, direction, magnetic: p.magnetic && !turned, turned, moved, texts, changed: !!change };
+      const names = change?.remove ? {} : p.names;
+      return { ...p, names, taken, offset, at, view, ele, direction, magnetic: p.magnetic && !turned, turned, moved, texts, changed: !!change };
     }),
   );
   let focused = $derived(shown.find((p) => p.path === selected.at(-1)));
@@ -326,7 +331,14 @@
 
   function move(paths: string[], to: { at: LatLon; ele: number | null }) {
     past = [...past, pending];
-    pending = { ...pending, ...Object.fromEntries(paths.map((path) => [path, { ...pending[path], ...to }])) };
+    pending = { ...pending, ...Object.fromEntries(paths.map((path) => [path, { ...unnamed(pending[path]), ...to }])) };
+  }
+
+  /** Without the names that were looked up for the old position. */
+  function unnamed(change: Pending[string] = {}): Pending[string] {
+    const { texts, ...others } = change;
+    const kept = Object.entries(texts ?? {}).filter(([, edit]) => !edit.found);
+    return { ...others, ...(kept.length && { texts: Object.fromEntries(kept) }) };
   }
 
   /** A slip of the mouse must not move a photo that is already placed. */
@@ -387,7 +399,7 @@
     past = [...past, pending];
     const next = { ...pending };
     for (const { path, removable } of located) {
-      const texts = next[path]?.texts;
+      const { texts } = unnamed(next[path]);
       if (removable) next[path] = { remove: true, texts };
       else if (texts) next[path] = { texts };
       else delete next[path]; // only assigned, not saved
@@ -395,6 +407,48 @@
     const stuck = located.filter((p) => p.fixed).map((p) => p.name);
     message = stuck.length ? t('The location inside RAW files stays, because they are never written: {0}', stuck.join(', ')) : '';
     pending = next;
+  }
+
+  /** Looks up the names of the places where the selected photos were taken. */
+  async function addNames() {
+    aiming = false;
+    const wanted = placed;
+    busy = 'Looking up place names…';
+    try {
+      const found = await placeNames(wanted.map((p) => p.at!), i18n.language);
+      const edits = wanted.flatMap((p, i) => {
+        const names = found[i];
+        if (!names) return [];
+        const now = (id: keyof Names) => p.texts[id]?.now ?? p.names[id] ?? '';
+        // A region of another place must not stay where the new one has none.
+        const changed = NAMES.filter(([id]) => now(id) !== (names[id] ?? ''));
+        return [{ path: p.path, old: p.names, names, changed, differs: changed.some(([id]) => now(id)) }];
+      });
+      const differing = edits.filter((e) => e.differs).length;
+      const question = plural(differing, '1 photo already has other place names. Replace them?', '{0} photos already have other place names. Replace them?');
+      const replace = !!differing && (await ask(question, t('Replace'), t('Keep')));
+      let next = pending;
+      const named = edits.filter((e) => e.changed.length && (replace || !e.differs));
+      for (const { path, old, names, changed } of named) {
+        for (const [id, label] of changed) {
+          const name = names[id] ?? '';
+          next = withText(next, path, id, { label, was: old[id] ?? '', now: name, values: name ? [name] : [], found: true });
+        }
+      }
+      if (named.length) {
+        past = [...past, pending];
+        pending = next;
+      }
+      const nowhere = found.filter((n) => !n).length;
+      message = [
+        named.length ? t('Place names added to {0}. Check them, then choose Review and save.', count(named.length)) : t('No place names were changed.'),
+        nowhere ? plural(nowhere, '1 photo has no known place nearby.', '{0} photos have no known place nearby.') : '',
+      ].join(' ').trim();
+    } catch (e) {
+      message = said(e);
+    } finally {
+      busy = '';
+    }
   }
 
   function setView(paths: string[], view: LatLon) {
@@ -529,7 +583,7 @@
 
   function applyMatch(found: { path: string; at: LatLon; ele: number | null }[]) {
     past = [...past, pending];
-    pending = { ...pending, ...Object.fromEntries(found.map(({ path, at, ele }) => [path, { ...pending[path], at, ele }])) };
+    pending = { ...pending, ...Object.fromEntries(found.map(({ path, at, ele }) => [path, { ...unnamed(pending[path]), at, ele }])) };
     message = '';
     requestAnimationFrame(() => map.fit(found.map((f) => f.path)));
   }
@@ -537,6 +591,7 @@
   function undo() {
     pending = past.at(-1) ?? {};
     past = past.slice(0, -1);
+    message = '';
   }
 
   function openHelp() {
@@ -636,6 +691,10 @@
           disabled={!located.length} title={t('Remove location: take the location out of the selected photos. Needs selected photos that contain one.')}
           onclick={removeLocation}
         ><MapPinOffIcon size={16} /><span class="label">{t('Remove location')}</span></button>
+        <button
+          disabled={!placed.length} title={t('Add place names: write city, region and country into the selected photos. Needs selected photos with a position.')}
+          onclick={addNames}
+        ><SignpostIcon size={16} /><span class="label">{t('Add place names')}</span></button>
         <button
           disabled={!focused?.at} title={t('Marker from photo: put the red marker where the photo selected last was taken')}
           onclick={() => place(focused!.at!, focused!.ele)}

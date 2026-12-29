@@ -7,7 +7,7 @@ type Field = {
   prefix?: string;
   suffix?: string;
   /** The field can be edited. This is its name for saving. */
-  edit?: 'taken' | 'title' | 'description' | 'keywords' | 'artist' | 'copyright';
+  edit?: 'taken' | 'title' | 'description' | 'keywords' | 'artist' | 'copyright' | 'city' | 'state' | 'country' | 'countryCode';
 };
 
 /** What the metadata area can show, in this order. `@` marks what the app knows itself. */
@@ -23,8 +23,10 @@ export const FIELDS: Field[] = [
   { id: 'Keywords', label: 'Keywords', tags: ['Subject', 'Keywords', 'XPKeywords'], edit: 'keywords' },
   { id: 'Rating', label: 'Rating' },
   { id: 'Place', label: 'Place', tags: ['Location', 'Sub-location'] },
-  { id: 'City', label: 'City' },
-  { id: 'Country', label: 'Country', tags: ['Country', 'Country-PrimaryLocationName'] },
+  { id: 'City', label: 'City', edit: 'city' },
+  { id: 'State', label: 'Region', tags: ['State', 'Province-State'], edit: 'state' },
+  { id: 'Country', label: 'Country', tags: ['Country', 'Country-PrimaryLocationName'], edit: 'country' },
+  { id: 'CountryCode', label: 'Country code', tags: ['CountryCode', 'Country-PrimaryLocationCode'], edit: 'countryCode' },
   { id: 'Model', label: 'Camera' },
   { id: 'LensID', label: 'Lens', tags: ['LensID', 'LensModel', 'Lens'] },
   { id: 'ExposureTime', label: 'Shutter speed', suffix: ' s' },

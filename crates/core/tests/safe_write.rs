@@ -517,3 +517,36 @@ fn edits_raw_files_in_the_sidecar() {
     assert!(error.to_string().contains("not removed"), "{error}");
     assert_eq!(fs::read(&raw).unwrap(), original);
 }
+
+#[test]
+fn writes_place_names() {
+    let f = photo("place names");
+    let names: [(&str, &[&str]); 4] = [
+        ("city", &["Łódź"]),
+        ("state", &["Łódź Voivodeship"]),
+        ("country", &["Poland"]),
+        ("countryCode", &["POL"]),
+    ];
+    let named = |f: &Path| {
+        let names = exif::read_info("exiftool", f).unwrap().names;
+        names.into_values().collect::<Vec<_>>().join(", ")
+    };
+    let expected = "Łódź, Poland, POL, Łódź Voivodeship";
+    edit(&f, &names);
+    assert_eq!(named(&f), expected);
+    let tags = exif::metadata("exiftool", &f).unwrap();
+    // The photo had only the city in IPTC.
+    assert_eq!(tags["City"], ["Łódź"]);
+    assert!(!tags.contains_key("Country-PrimaryLocationName"));
+
+    // The old names go, the new ones stay.
+    let all = Some(Remove::GpsAndPlaces);
+    let new = texts(&[("city", &["Bonn"]), ("country", &["Germany"])]);
+    exif::write("exiftool", &f, all, Some(&P), None, None, &new).unwrap();
+    assert_eq!(named(&f), "Bonn, Germany");
+
+    let raw = f.with_extension("nef");
+    fs::rename(&f, &raw).unwrap();
+    edit(&raw, &names);
+    assert_eq!(named(&raw), expected);
+}

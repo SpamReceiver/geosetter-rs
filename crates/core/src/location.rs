@@ -1,5 +1,6 @@
 //! Which tags tell where a photo was taken.
 use serde_json::{Map, Value};
+use std::collections::BTreeMap;
 
 /// How much of the location to remove.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -32,6 +33,17 @@ const PLACES: [&str; 20] = [
     "LocationShown",
     "DCTermsLocation",
     "DCLocationID",
+];
+
+/// The names of places that can be edited, by their field in `text`, with the tags to read them from.
+pub const NAMES: [(&str, &[&str]); 4] = [
+    ("city", &["City"]),
+    ("state", &["State", "Province-State"]),
+    ("country", &["Country", "Country-PrimaryLocationName"]),
+    (
+        "countryCode",
+        &["CountryCode", "Country-PrimaryLocationCode"],
+    ),
 ];
 
 /// Structures, which ExifTool reads as one tag per field, such as `LocationShownCity`.
@@ -169,6 +181,23 @@ pub fn places(tags: &Map<String, Value>) -> Vec<String> {
     out
 }
 
+/// The names of places that a photo has, by their field in `text`.
+pub fn names(tags: &Map<String, Value>) -> BTreeMap<String, String> {
+    let read = |keys: &[&str]| {
+        let mut found = keys.iter().filter_map(|k| tags.get(*k));
+        let value = found.find(|v| !blank(v))?;
+        Some(
+            value
+                .as_str()
+                .map_or_else(|| value.to_string(), str::to_owned),
+        )
+    };
+    NAMES
+        .iter()
+        .filter_map(|(id, keys)| Some(((*id).to_owned(), read(keys)?)))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -186,6 +215,18 @@ mod tests {
         assert_eq!(found(Remove::Gps, tags), gps);
         let all = [gps[0], gps[1], "XMP-iptcExt:LocationShownCity"];
         assert_eq!(found(Remove::GpsAndPlaces, tags), all);
+    }
+
+    #[test]
+    fn reads_names_by_field() {
+        let tags =
+            json!({ "City": "---", "State": "", "Province-State": "NRW", "CountryCode": "DEU" });
+        let names = names(tags.as_object().unwrap());
+        let names: Vec<_> = names
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .collect();
+        assert_eq!(names, [("countryCode", "DEU"), ("state", "NRW")]);
     }
 
     #[test]
