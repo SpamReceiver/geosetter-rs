@@ -75,10 +75,16 @@ impl Dates {
         // Only a network drive can need the time.
         let wait = if cfg!(target_os = "linux") { 10 } else { 250 };
         std::thread::sleep(Duration::from_millis(wait));
+        // A server that stores no creation date shows another one, which moves with every
+        // change. The original would not keep it either. Setting the same date again would
+        // not count as a change.
+        let other = Self {
+            modified: self.modified + Duration::from_secs(60),
+            ..*self
+        };
+        let _ = other.set(file);
         let _ = self.set(file);
         let second = created();
-        // A server that stores no creation date shows another one, which moves with every
-        // change. The original would not keep it either.
         !fits(second) && first == second
     }
 
