@@ -170,7 +170,9 @@ Any error or ExifTool warning stops the write and leaves the photo as it was. On
 
 - Creation date: Windows and macOS can give it to the copy. Linux and some network drives cannot. Only there, the app writes the checked content into the original file instead of swapping the copy in. The photo keeps its creation date, and the `_original` file gets a new one.
 - If such a save is cut off, for example by a power cut, the photo can be damaged. The complete new photo is then next to it as `<name>_saved`. The app says so when the folder is opened, and does not save that photo again until the `_saved` file is gone.
-- Photos that are write-protected or have a second name (hard link), as some backup programs make them, are always swapped, so that the other file stays as it is. Where the creation date is lost that way, the app says so.
+- Photos that are write-protected or have a second name (hard link), as some backup programs make them, are swapped, so that the other file stays as it is. Some network drives do not tell that a file has a second name. Where the creation date is lost that way, the app says so.
+- WebDAV drives connected with Windows itself: Windows uploads a changed file only when it is closed, and does not report a failure. The app therefore asks for the upload and waits for its result. The server decides which dates it keeps.
+- Programs such as RaiDrive say that a file is saved before they upload it. The app cannot see whether that works, and a cut-off upload can lose the new changes. RaiDrive keeps the modification date only with its option *Maintain "Date modified"*.
 - A few network drives store no creation date and show one that changes with every write. Nothing can keep that, so the app swaps the copy in as usual and names the loss.
 - The modification date is kept too, to within 2 seconds. Backup tools that compare only dates and not sizes may miss the change.
 - Some network drives refuse to keep dates, the owner, the mark "hidden" or extended attributes. The photo is then saved anyway, and the app names what was lost.

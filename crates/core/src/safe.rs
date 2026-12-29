@@ -90,33 +90,14 @@ fn sync(file: &fs::File) -> Result<()> {
         Err(e) if !unsupported(&e) => return Err(e).context("flush to the drive"),
         _ => {}
     }
-    if on_webdav(file) {
-        upload(file).context("upload to the WebDAV server")?;
-    }
     Ok(())
 }
 
 /// Windows changes a local copy of a file on a WebDAV server. It uploads the copy when the file
-/// is closed, and tells nobody if that fails.
-#[cfg(windows)]
+/// is closed, and tells nobody if that fails. `upload` does it at once and returns the error.
+/// Other drives do not know it, so a file that is not changed yet shows which kind it is on.
 fn on_webdav(file: &fs::File) -> bool {
-    use std::os::windows::io::AsRawHandle;
-    use windows_sys::Win32::Storage::FileSystem::{
-        FileRemoteProtocolInfo, GetFileInformationByHandleEx, FILE_REMOTE_PROTOCOL_INFO,
-    };
-    const WNNC_NET_DAV: u32 = 0x002E_0000;
-    let mut info = FILE_REMOTE_PROTOCOL_INFO::default();
-    let size = size_of::<FILE_REMOTE_PROTOCOL_INFO>() as u32;
-    // SAFETY: the handle is open, and `info` has the given size and outlives the call.
-    let ok = unsafe {
-        GetFileInformationByHandleEx(
-            file.as_raw_handle().cast(),
-            FileRemoteProtocolInfo,
-            (&raw mut info).cast(),
-            size,
-        )
-    };
-    ok != 0 && info.Protocol == WNNC_NET_DAV
+    upload(file).is_ok()
 }
 
 #[cfg(windows)]
@@ -131,13 +112,8 @@ fn upload(file: &fs::File) -> io::Result<()> {
 }
 
 #[cfg(not(windows))]
-fn on_webdav(_: &fs::File) -> bool {
-    false
-}
-
-#[cfg(not(windows))]
 fn upload(_: &fs::File) -> io::Result<()> {
-    Ok(())
+    Err(io::ErrorKind::Unsupported.into())
 }
 
 fn unsupported(e: &io::Error) -> bool {
@@ -274,10 +250,14 @@ fn names(file: &fs::File) -> io::Result<u64> {
 
 /// Changes the content of an open file and checks it.
 fn fill(file: &mut fs::File, content: &[u8]) -> Result<()> {
+    let webdav = on_webdav(file);
     file.rewind()?;
     file.write_all(content)?;
     file.set_len(content.len() as u64)?;
     sync(file)?;
+    if webdav {
+        upload(file).context("upload to the WebDAV server")?;
+    }
     if read_open(file)? != content {
         bail!("read-back differs");
     }
@@ -839,28 +819,6 @@ mod tests {
         let mut file = OpenOptions::new().read(true).write(true).open(&f).unwrap();
         let dav = on_webdav(&file);
         eprintln!("on WebDAV: {dav}");
-        {
-            use std::os::windows::io::AsRawHandle;
-            use windows_sys::Win32::Storage::FileSystem::GetFinalPathNameByHandleW;
-            for kind in [0, 2] {
-                let mut name = [0u16; 600];
-                let n = unsafe {
-                    GetFinalPathNameByHandleW(
-                        file.as_raw_handle().cast(),
-                        name.as_mut_ptr(),
-                        600,
-                        kind,
-                    )
-                };
-                eprintln!(
-                    "DIAG path {kind}: {}",
-                    String::from_utf16_lossy(&name[..n.min(600) as usize])
-                );
-            }
-            eprintln!("DIAG clean upload: {:?}", upload(&file));
-            io::Write::write_all(&mut file, b"x").unwrap();
-            eprintln!("DIAG upload: {:?}", upload(&file));
-        }
         assert_eq!(dav, std::env::var_os("GEOSETTER_TEST_WEBDAV").is_some());
         fill(&mut file, b"new").unwrap();
     }
