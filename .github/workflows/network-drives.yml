@@ -97,21 +97,25 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal; rustup default stable
       - name: Show what happens to dates
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          Start-Service WebClient; Get-Service WebClient
+          cargo test -p geosetter-core --lib --locked --no-run
+          Start-Service WebClient
           python -m pip install -q wsgidav==4.4.1 cheroot
           gh release download -R rclone/rclone -p "rclone-v*-windows-arm64.zip" -O rclone.zip
           Expand-Archive rclone.zip C:\rclone
           $rclone = (Get-ChildItem C:\rclone -Recurse -Filter rclone.exe).FullName
           mkdir C:\dav1, C:\dav2 | Out-Null
-          Start-Process python "-m wsgidav --host 127.0.0.1 --port 8081 --root C:\dav1 --auth anonymous -vvv" -NoNewWindow -RedirectStandardOutput one.txt -RedirectStandardError one2.txt
+          @{ host = '127.0.0.1'; port = 8081; provider_mapping = @{ '/' = 'C:/dav1' }; simple_dc = @{ user_mapping = @{ '*' = $true } }; verbose = 3
+             hotfixes = @{ emulate_win32_lastmod = $true }; property_manager = $true; lock_storage = $true } | ConvertTo-Json -Depth 5 | Set-Content dav.json
+          Start-Process wsgidav "-c dav.json" -NoNewWindow -RedirectStandardOutput one.txt -RedirectStandardError one2.txt
           Start-Process $rclone "serve webdav C:\dav2 --addr 127.0.0.1:8082 -vv" -NoNewWindow -RedirectStandardError two.txt
           Start-Sleep 8
           .github/webdav.ps1 WsgiDAV 8081 C:\dav1
           .github/webdav.ps1 rclone 8082 C:\dav2
-          Get-Content one.txt, one2.txt, two.txt | Select-Object -Last 400
+          Get-Content one.txt, one2.txt | Select-Object -Last 150
           exit 0

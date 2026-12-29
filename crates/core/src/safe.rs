@@ -71,16 +71,73 @@ fn temp(path: &Path, role: &str) -> Result<Temp> {
     Ok(Temp(temp))
 }
 
+/// Makes sure that a finished file has reached the drive.
+fn flush(path: &Path, content: &[u8]) -> Result<()> {
+    let mut file = patiently("open for flushing", || {
+        OpenOptions::new().read(true).write(true).open(path)
+    })?;
+    if on_webdav(&file) {
+        // Whoever wrote the file could not see whether it was uploaded, so this does it again.
+        return fill(&mut file, content);
+    }
+    sync(&file)
+}
+
 /// Some network drives cannot flush. The content is read back in any case, so only an error
 /// about the content itself, such as a full disk, counts.
-fn flush(path: &Path) -> Result<()> {
-    let file = patiently("open for flushing", || {
-        OpenOptions::new().write(true).open(path)
-    })?;
+fn sync(file: &fs::File) -> Result<()> {
     match file.sync_all() {
-        Err(e) if !unsupported(&e) => Err(e).context("flush to the drive"),
-        _ => Ok(()),
+        Err(e) if !unsupported(&e) => return Err(e).context("flush to the drive"),
+        _ => {}
     }
+    if on_webdav(file) {
+        upload(file).context("upload to the WebDAV server")?;
+    }
+    Ok(())
+}
+
+/// Windows changes a local copy of a file on a WebDAV server. It uploads the copy when the file
+/// is closed, and tells nobody if that fails.
+#[cfg(windows)]
+fn on_webdav(file: &fs::File) -> bool {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FileRemoteProtocolInfo, GetFileInformationByHandleEx, FILE_REMOTE_PROTOCOL_INFO,
+    };
+    const WNNC_NET_DAV: u32 = 0x002E_0000;
+    let mut info = FILE_REMOTE_PROTOCOL_INFO::default();
+    let size = size_of::<FILE_REMOTE_PROTOCOL_INFO>() as u32;
+    // SAFETY: the handle is open, and `info` has the given size and outlives the call.
+    let ok = unsafe {
+        GetFileInformationByHandleEx(
+            file.as_raw_handle().cast(),
+            FileRemoteProtocolInfo,
+            (&raw mut info).cast(),
+            size,
+        )
+    };
+    ok != 0 && info.Protocol == WNNC_NET_DAV
+}
+
+#[cfg(windows)]
+fn upload(file: &fs::File) -> io::Result<()> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::NetworkManagement::WebDav::DavFlushFile;
+    // SAFETY: the handle is open.
+    match unsafe { DavFlushFile(file.as_raw_handle().cast()) } {
+        0 => Ok(()),
+        code => Err(io::Error::from_raw_os_error(code as i32)),
+    }
+}
+
+#[cfg(not(windows))]
+fn on_webdav(_: &fs::File) -> bool {
+    false
+}
+
+#[cfg(not(windows))]
+fn upload(_: &fs::File) -> io::Result<()> {
+    Ok(())
 }
 
 fn unsupported(e: &io::Error) -> bool {
@@ -220,10 +277,7 @@ fn fill(file: &mut fs::File, content: &[u8]) -> Result<()> {
     file.rewind()?;
     file.write_all(content)?;
     file.set_len(content.len() as u64)?;
-    match file.sync_all() {
-        Err(e) if !unsupported(&e) => return Err(e).context("flush to the drive"),
-        _ => {}
-    }
+    sync(file)?;
     if read_open(file)? != content {
         bail!("read-back differs");
     }
@@ -251,7 +305,7 @@ fn overwrite(new: Temp, path: &Path, old: &Original, content: &[u8]) -> Result<V
         let tmp = temp(path, "backup")?;
         copy(path, &old.content, &tmp.0)?;
         lost = keep_rights(&tmp.0, path, old)?;
-        flush(&tmp.0)?;
+        flush(&tmp.0, &old.content)?;
         let _ = old.dates.set(&tmp.0);
         patiently("create backup", || fs::rename(&tmp.0, &backup))?;
     }
@@ -314,7 +368,7 @@ fn install(new: Temp, path: &Path, old: &Original) -> Result<Vec<String>> {
         let tmp = temp(path, "backup")?;
         copy(path, &old.content, &tmp.0)?;
         lost.extend(attrs::carry_over(path, &old.meta, &tmp.0)?);
-        flush(&tmp.0)?;
+        flush(&tmp.0, &old.content)?;
         let _ = old.dates.set(&tmp.0);
         fs::rename(&tmp.0, &backup).context("create backup")?;
     }
@@ -499,7 +553,7 @@ fn replace_dated(
     })?;
     edit(&tmp.0)?;
     let after = patiently("read working copy", || fs::read(&tmp.0))?;
-    flush(&tmp.0)?;
+    flush(&tmp.0, &after)?;
     let _ = old.dates.set(&tmp.0); // checked once the file is in its place
     if patiently("read original again", || fs::read(path))? != old.content {
         bail!("file was changed by another program; nothing written");
@@ -527,7 +581,7 @@ fn replace_dated(
 pub fn create(path: &Path, make: impl FnOnce(&Path) -> Result<()>) -> Result<()> {
     let tmp = temp(path, "new")?;
     make(&tmp.0)?;
-    flush(&tmp.0)?;
+    flush(&tmp.0, &fs::read(&tmp.0)?)?;
     if path.exists() {
         bail!("{} appeared meanwhile; nothing written", path.display());
     }
@@ -771,6 +825,17 @@ mod tests {
         assert_eq!(save(&f, |_| ()), Ok(()));
         assert_eq!(fs::read(&f).unwrap(), b"new");
         assert_eq!(hidden(), before);
+    }
+
+    /// Tells in the log of the WebDAV test whether these tests ran on such a drive.
+    #[test]
+    fn uploads_to_webdav() {
+        let f = photo("webdav");
+        let mut file = OpenOptions::new().read(true).write(true).open(&f).unwrap();
+        let dav = on_webdav(&file);
+        eprintln!("on WebDAV: {dav}");
+        assert_eq!(dav, std::env::var_os("GEOSETTER_TEST_WEBDAV").is_some());
+        fill(&mut file, b"new").unwrap();
     }
 
     #[test]
