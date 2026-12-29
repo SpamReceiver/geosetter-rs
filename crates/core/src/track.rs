@@ -1,7 +1,7 @@
 //! Importers for GPX, KML, GeoJSON and CSV, all producing one point list.
 use anyhow::{bail, Context, Result};
 use jiff::Timestamp;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Point {
@@ -10,6 +10,9 @@ pub struct Point {
     pub lon: f64,
     pub ele: Option<f64>,
 }
+
+/// The file name extensions of the formats that `load` reads.
+pub const EXTENSIONS: [&str; 5] = ["gpx", "kml", "json", "geojson", "csv"];
 
 pub struct CsvColumns {
     pub time: String,
@@ -184,6 +187,21 @@ fn read_text(path: &Path) -> Result<String> {
     Ok(text.trim_start_matches('\u{feff}').to_owned())
 }
 
+/// The track files directly in a folder, sorted by name.
+pub fn files(folder: &Path) -> std::io::Result<Vec<PathBuf>> {
+    let mut paths = Vec::new();
+    for entry in std::fs::read_dir(folder)? {
+        let entry = entry?;
+        let hidden = entry.file_name().to_string_lossy().starts_with('.');
+        let path = entry.path();
+        if !hidden && EXTENSIONS.contains(&extension(&path).as_str()) && path.is_file() {
+            paths.push(path);
+        }
+    }
+    paths.sort();
+    Ok(paths)
+}
+
 /// Without `csv`, the columns of a CSV file are detected from its header.
 pub fn load(path: &Path, csv: Option<&CsvColumns>) -> Result<Vec<Point>> {
     let text = read_text(path)?;
@@ -356,12 +374,52 @@ pub fn locate(points: &[Point], time: i64, max_gap: i64) -> Option<Point> {
     })
 }
 
-/// When the track passed a place, and how many metres away.
+/// Bridges the time from the end of a track to the start of the next one, for loggers that start a
+/// new file now and then. Other tracks may cover that time as well.
+fn joints(tracks: &[&[Point]]) -> Vec<[Point; 2]> {
+    // Starts come first where both are at the same time, as there is nothing to bridge.
+    let mut edges: Vec<(bool, Point)> = tracks
+        .iter()
+        .filter_map(|t| Some([(false, *t.first()?), (true, *t.last()?)]))
+        .flatten()
+        .collect();
+    edges.sort_by_key(|(is_end, p)| (p.time, *is_end));
+    edges
+        .windows(2)
+        .filter(|w| w[0].0 && !w[1].0)
+        .map(|w| [w[0].1, w[1].1])
+        .collect()
+}
+
+/// Like `locate`, for several tracks that may overlap. Of those that cover the time, the one whose
+/// points lie closest around it counts, and so does a bridge between two tracks. Also returns the
+/// index of the track; `None` for a bridge.
+pub fn locate_any(tracks: &[&[Point]], time: i64, max_gap: i64) -> Option<(Option<usize>, Point)> {
+    // Seconds between the points around `time`.
+    let spacing = |points: &[Point]| {
+        let next = points.partition_point(|p| p.time < time);
+        match points[next].time {
+            t if t == time => 0,
+            t => t - points[next - 1].time,
+        }
+    };
+    let bridges = joints(tracks);
+    let own = tracks.iter().enumerate().map(|(i, t)| (Some(i), *t));
+    own.chain(bridges.iter().map(|b| (None, b.as_slice())))
+        .filter_map(|(i, points)| {
+            let at = locate(points, time, max_gap)?;
+            Some((spacing(points), (i, at)))
+        })
+        .min_by_key(|(spacing, _)| *spacing) // the first of equals
+        .map(|(_, found)| found)
+}
+
+/// When the tracks passed a place, and how many metres away.
 ///
 /// If it came by more than once, the pass closest in time to `near` counts.
 /// Gaps longer than `max_gap` are not bridged, as in `locate`.
 pub fn time_at(
-    points: &[Point],
+    tracks: &[&[Point]],
     (lat, lon): (f64, f64),
     near: i64,
     max_gap: i64,
@@ -377,12 +435,16 @@ pub fn time_at(
             (p.lat - lat) * METRES_PER_DEGREE,
         )
     };
-    let singles = points.iter().map(|p| {
+    let singles = tracks.iter().copied().flatten().map(|p| {
         let (x, y) = flat(p);
         (p.time, x.hypot(y))
     });
-    let legs = points
-        .windows(2)
+    let between = joints(tracks);
+    let legs = tracks
+        .iter()
+        .copied()
+        .chain(between.iter().map(|j| j.as_slice()))
+        .flat_map(|points| points.windows(2))
         .filter(|w| w[1].time - w[0].time <= max_gap)
         .map(|w| {
             let ((ax, ay), (bx, by)) = (flat(&w[0]), flat(&w[1]));
@@ -431,14 +493,49 @@ mod tests {
         // Out and back along the same road.
         let t = [p(0, 50.0, 10.0), p(100, 50.0, 10.1), p(200, 50.0, 10.0)];
         let place = (50.0, 10.05);
-        let (time, metres) = time_at(&t, place, 0, 300).unwrap();
+        let (time, metres) = time_at(&[&t], place, 0, 300).unwrap();
         assert!((time - 50).abs() <= 1 && metres < 1.0, "{time} {metres}");
-        let (time, _) = time_at(&t, place, 1000, 300).unwrap();
+        let (time, _) = time_at(&[&t], place, 1000, 300).unwrap();
         assert!((time - 150).abs() <= 1, "{time}");
         // Not bridged: only the recorded points count.
-        let (_, metres) = time_at(&t, place, 0, 10).unwrap();
+        let (_, metres) = time_at(&[&t], place, 0, 10).unwrap();
         assert!(metres > 3000.0);
         assert!(time_at(&[], place, 0, 300).is_none());
+    }
+
+    #[test]
+    fn keeps_overlapping_tracks_apart() {
+        // Two people at the same time, far from each other; the second recorded more often.
+        let a = [p(0, 10.0, 0.0), p(100, 10.0, 0.0), p(200, 10.0, 0.0)];
+        let b = [p(90, 50.0, 0.0), p(110, 50.0, 0.0), p(130, 50.0, 0.0)];
+        let at = |tracks: &[&[Point]], time| {
+            locate_any(tracks, time, 100).map(|(i, point)| (i, point.lat))
+        };
+        assert_eq!(at(&[&a, &b], 50), Some((Some(0), 10.0)));
+        assert_eq!(at(&[&a, &b], 120), Some((Some(1), 50.0)));
+        assert_eq!(at(&[&a, &b], 100), Some((Some(0), 10.0))); // exactly on a point
+        assert_eq!(at(&[&a, &b], 201), None);
+        assert_eq!(at(&[], 0), None);
+        // Nobody was half-way between them.
+        let (_, metres) = time_at(&[&a, &b], (30.0, 0.0), 0, 100).unwrap();
+        assert!(metres > 2_000_000.0, "{metres}");
+    }
+
+    #[test]
+    fn joins_tracks_that_follow_each_other() {
+        let a = [p(0, 10.0, 0.0), p(10, 11.0, 0.0)];
+        let b = [p(20, 13.0, 0.0), p(30, 14.0, 0.0)];
+        // The order of the files does not matter.
+        let (track, point) = locate_any(&[&b, &a], 15, 10).unwrap();
+        assert_eq!((track, point.lat), (None, 12.0));
+        assert!(locate_any(&[&b, &a], 15, 9).is_none());
+        let (time, metres) = time_at(&[&b, &a], (12.0, 0.0), 0, 10).unwrap();
+        assert!(time == 15 && metres < 1.0, "{time} {metres}");
+        // A longer track with points farther apart does not get in between, one with closer points does.
+        let at = |other: &[Point]| locate_any(&[&a, &b, other], 15, 60).unwrap();
+        assert_eq!(at(&[p(0, 50.0, 0.0), p(40, 50.0, 0.0)]), (None, point));
+        let close = [p(0, 50.0, 0.0), p(14, 50.0, 0.0), p(16, 50.0, 0.0)];
+        assert_eq!(at(&close).0, Some(2));
     }
 
     #[test]

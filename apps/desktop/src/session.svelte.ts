@@ -5,6 +5,8 @@ function start() {
   return {
     /** The folder read last, or empty. */
     folder: '',
+    /** The folder with tracks chosen last, or empty. */
+    trackFolder: '',
     onlyUnplaced: false,
     showPhotos: true,
     showDirection: true,

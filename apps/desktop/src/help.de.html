@@ -126,7 +126,7 @@
   <p>Wenn Sie einen GPS-Logger oder ein Telefon dabeihatten, das Ihren Weg aufgezeichnet hat, lassen sich die Fotos anhand ihrer Aufnahmezeit platzieren.</p>
   <ol>
     <li>Wählen Sie die Fotos aus, oder keines, um alle zu verwenden.</li>
-    <li>Wählen Sie oben <b>… mit Track abgleichen</b> und dann eine oder mehrere GPX-, KML-, GeoJSON- oder CSV-Dateien. Oder ziehen Sie die Dateien aus Ihrem Dateimanager auf das Fenster.</li>
+    <li>Wählen Sie oben <b>… mit Track abgleichen</b> und dann eine oder mehrere GPX-, KML-, GeoJSON- oder CSV-Dateien. Oder ziehen Sie die Dateien aus Ihrem Dateimanager auf das Fenster. Wie die App die richtigen Tracks selbst findet, steht unter <a href="#trackfolder">Fotos mit einem Ordner voller Tracks abgleichen</a>.</li>
     <li>Wählen Sie die <b>Zeitzone der Kamera</b>, wenn die App danach fragt. Sie fragt nur, wenn Fotos keine enthalten.</li>
     <li>Prüfen Sie auf der Karte, ob die Fotos dort liegen, wo Sie sie aufgenommen haben.</li>
     <li>Wählen Sie <b>… Positionen setzen</b> und dann im Hauptfenster <b>Prüfen und speichern</b>.</li>
@@ -153,8 +153,32 @@
     <li>Wählen Sie die <b>Zeitspalte</b>, die <b>Breitengradspalte</b> und die <b>Längengradspalte</b> sowie die <b>Höhenspalte</b>, wenn es eine gibt. Wählen Sie dann <b>Diese Spalten verwenden</b>.</li>
     <li>Wenn die Zeiten in der Datei keine Zeitzone haben, wählen Sie die <b>Zeitzone des Tracks</b>. Viele Logger zeichnen in UTC auf; wählen Sie für sie UTC+00:00. Die App rät die Zeitzone nie.</li>
     <li>Datum und Uhrzeit müssen in einer Spalte stehen, wie <code>2026-05-31 14:30:00</code>, <code>2026/05/31 14:30:00</code> oder <code>31.05.2026 14:30:00</code>. Positionen müssen Dezimalgrade sein.</li>
-    <li>Ihre Wahl wird auf diesem Computer gespeichert und für die nächste Datei mit denselben Spalten vorgeschlagen.</li>
+    <li>Ihre Wahl wird auf diesem Computer gespeichert und für die nächste Datei mit denselben Spalten vorgeschlagen. Wenn Sie mehrere Dateien mit denselben Spalten öffnen, gilt sie für alle.</li>
   </ul>
+</section>
+
+<section id="trackfolder" title="Fotos mit einem Ordner voller Tracks abgleichen">
+  <p>Wenn Sie Ihre Tracks in einem Ordner sammeln, zum Beispiel eine Datei pro Tag, müssen Sie die richtigen nicht heraussuchen.</p>
+  <ol>
+    <li>Wählen Sie die Fotos aus, oder keines, um alle zu verwenden.</li>
+    <li>Wählen Sie oben <b>Mit Trackordner abgleichen</b> und dann den Ordner. Oder ziehen Sie den Ordner aus Ihrem Dateimanager auf das Fenster; er darf keine Fotos enthalten.</li>
+    <li>Fahren Sie fort wie mit einem einzelnen Track. Siehe <a href="#track">Fotos mit einem Track abgleichen</a>.</li>
+  </ol>
+  <h3>Welche Tracks verwendet werden</h3>
+  <ul>
+    <li>Die App liest alle GPX-, KML-, GeoJSON- und CSV-Dateien, die direkt im Ordner liegen, nicht die in Unterordnern. Wenn das zu lange dauert, wählen Sie <b>Stoppen</b>.</li>
+    <li>Tracks, die mehr als einen Tag vor oder nach allen Fotos aufgezeichnet wurden, werden weggelassen. Wenn die Kamerauhr noch falscher ging, <a href="#times">korrigieren Sie zuerst die Aufnahmezeiten</a> oder wählen Sie die Trackdateien selbst aus.</li>
+    <li>Auch Dateien ohne brauchbaren Track werden weggelassen. <b>… Dateien werden nicht verwendet</b> nennt den Grund.</li>
+    <li>Wenn die App die Spalten einer CSV-Datei nicht erkennt, fragt sie danach. <b>Diese Datei auslassen</b> oder <b>Diese … Dateien auslassen</b> macht ohne sie weiter.</li>
+  </ul>
+  <h3>Mehrere Tracks zur gleichen Zeit</h3>
+  <ul>
+    <li>Jedes Foto wird anhand des Tracks platziert, der seine Aufnahmezeit abdeckt. Wenn das mehrere tun, zählt der, dessen Punkte am dichtesten vor und nach dieser Zeit liegen.</li>
+    <li><b>Verwendete Tracks</b> zeigt die Tracks mit ihrem Beginn und der Zahl der Fotos, die jeder platziert. Entfernen Sie das Häkchen bei einem Track, den Sie nicht möchten, zum Beispiel weil ihn jemand anderes aufgezeichnet hat.</li>
+    <li>Die Zeit zwischen dem Ende eines Tracks und dem Beginn des nächsten wird wie eine Lücke im Track gefüllt, bis zur selben Länge.</li>
+    <li>Auf der Zeitleiste markiert eine gestrichelte Linie eine längere Zeit ohne Track, zum Beispiel eine Nacht, die ausgeschnitten ist.</li>
+  </ul>
+  <p>Die Liste erscheint auch, wenn Sie selbst mehrere Trackdateien auswählen.</p>
 </section>
 
 <section id="times" title="Die Aufnahmezeiten korrigieren">
@@ -265,6 +289,7 @@
   <p>Die App startet so, wie Sie sie verlassen haben. Sie merkt sich:</p>
   <ul>
     <li>den letzten Ordner, dessen Fotos sie neu liest, auch neu hinzugekommene; wenn das zu lange dauert, wählen Sie <b>Stoppen</b></li>
+    <li>den zuletzt ausgewählten Ordner mit Tracks, in dem <b>Mit Trackordner abgleichen</b> beginnt</li>
     <li>ob <b>Nur ohne Standort</b> an ist</li>
     <li>ob <b>Fotopositionen</b>, <b>Gewählte Richtung</b>, <b>Andere Richtungen</b>, <b>Favoriten</b> und <b>Foto folgen</b> an sind</li>
     <li>Größe und Platz des Hauptfensters und des Fotofensters, der Liste und der Bereiche neben der Karte</li>
