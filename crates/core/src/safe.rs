@@ -1,7 +1,11 @@
-//! Replaces a file without ever opening it for writing.
+//! Replaces a file without risking its content.
 //!
 //! All work happens on a copy in the same folder. The copy only takes the
 //! place of the original after it has been checked and flushed to disk.
+//!
+//! On drives that cannot give the copy the creation date of the original, the original file
+//! stays and receives the content of the copy (`overwrite`). It is the only place that opens
+//! an original for writing, and complete files with both contents exist meanwhile.
 use crate::attrs::{self, Dates};
 #[cfg(windows)]
 use crate::rights::Descriptor;
@@ -10,7 +14,7 @@ use anyhow::anyhow;
 use anyhow::{bail, Context, Result};
 use std::ffi::OsString;
 use std::fs::{self, OpenOptions};
-use std::io;
+use std::io::{self, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -109,7 +113,7 @@ fn copy(from: &Path, content: &[u8], to: &Path) -> Result<()> {
         #[cfg(unix)]
         std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
         patiently("create working copy", || {
-            io::Write::write_all(&mut options.open(to)?, content)
+            options.open(to)?.write_all(content)
         })?;
     }
     if patiently("check working copy", || fs::read(to))? != content {
@@ -122,6 +126,129 @@ pub fn backup_path(path: &Path) -> Result<PathBuf> {
     let mut n = name(path)?;
     n.push("_original");
     Ok(path.with_file_name(n))
+}
+
+/// Where the finished copy waits while the original is overwritten. If it is still there
+/// afterwards, that save was cut off.
+fn saved_path(path: &Path) -> Result<PathBuf> {
+    let mut n = name(path)?;
+    n.push(SAVED);
+    Ok(path.with_file_name(n))
+}
+
+const SAVED: &str = "_saved";
+
+/// Names of the files in a folder that a cut-off save may have left damaged.
+pub fn interrupted(folder: &Path) -> io::Result<Vec<String>> {
+    let mut names = Vec::new();
+    for entry in fs::read_dir(folder)? {
+        let saved = entry?.file_name();
+        if let Some(name) = saved.to_str().and_then(|n| n.strip_suffix(SAVED)) {
+            if Path::new(name).extension().is_some() && folder.join(name).is_file() {
+                names.push(name.to_owned());
+            }
+        }
+    }
+    names.sort();
+    Ok(names)
+}
+
+/// Makes sure that a copy of the original lets nobody in who is kept out by the original.
+/// Returns what else the drive did not keep.
+#[cfg(unix)]
+fn keep_rights(copy: &Path, path: &Path, old: &Original) -> Result<Vec<String>> {
+    attrs::carry_over(path, &old.meta, copy)
+}
+
+#[cfg(windows)]
+fn keep_rights(copy: &Path, path: &Path, _: &Original) -> Result<Vec<String>> {
+    match Descriptor::of(path) {
+        Err(e) if unsupported(&e) => {} // the drive has no access rights
+        found => keep_private(copy, &found.context("cannot read who can open the file")?)?,
+    }
+    Ok(Vec::new())
+}
+
+/// Changes the content of an open file and checks it.
+fn fill(file: &mut fs::File, content: &[u8]) -> Result<()> {
+    file.rewind()?;
+    file.write_all(content)?;
+    file.set_len(content.len() as u64)?;
+    match file.sync_all() {
+        Err(e) if !unsupported(&e) => return Err(e).context("flush to the drive"),
+        _ => {}
+    }
+    if read_open(file)? != content {
+        bail!("read-back differs");
+    }
+    Ok(())
+}
+
+fn read_open(file: &mut fs::File) -> io::Result<Vec<u8>> {
+    let mut content = Vec::new();
+    file.rewind()?;
+    file.read_to_end(&mut content)?;
+    Ok(content)
+}
+
+/// Writes the finished content into the original file, which so keeps all that belongs to it.
+/// A cut-off save can leave the photo damaged, but never the only complete file: the finished
+/// copy is next to it, and the first original too.
+fn overwrite(new: Temp, path: &Path, old: &Original, content: &[u8]) -> Result<Vec<String>> {
+    // Both copies come first, so that nothing is touched if one of them fails.
+    keep_rights(&new.0, path, old)?;
+    let backup = backup_path(path)?;
+    let first = !backup.exists();
+    let mut lost = Vec::new();
+    if first {
+        let tmp = temp(path, "backup")?;
+        copy(path, &old.content, &tmp.0)?;
+        lost = keep_rights(&tmp.0, path, old)?;
+        flush(&tmp.0)?;
+        old.dates.give(&tmp.0);
+        patiently("create backup", || fs::rename(&tmp.0, &backup))?;
+    }
+    let saved = Temp(saved_path(path)?);
+    let ready = patiently("keep finished copy", || fs::rename(&new.0, &saved.0));
+    flush_folder(path);
+
+    let mut options = OpenOptions::new();
+    options.read(true).write(true);
+    #[cfg(windows)]
+    std::os::windows::fs::OpenOptionsExt::share_mode(&mut options, 1); // others may only read
+    let open = || -> Result<fs::File> {
+        ready?;
+        let mut file = patiently("open original", || options.open(path))?;
+        if read_open(&mut file)? != old.content {
+            bail!("file was changed by another program; nothing written");
+        }
+        Ok(file)
+    };
+    let result = open().map(|mut file| {
+        let e = fill(&mut file, content).err()?;
+        Some((e, fill(&mut file, &old.content).is_ok()))
+    });
+    let error = match result {
+        Ok(None) => return Ok(lost),
+        Ok(Some((e, false))) => {
+            let copy = saved.0.clone();
+            std::mem::forget(saved); // the only file with the new content
+            bail!(
+                "{e:#}; the photo may be damaged, the finished file is {}",
+                copy.display()
+            );
+        }
+        Ok(Some((e, true))) => {
+            old.dates.give(path);
+            e
+        }
+        Err(e) => e,
+    };
+    // The photo is as before, so a backup made just now is only a stray copy.
+    if first && fs::read(path).is_ok_and(|now| now == old.content) {
+        let _ = fs::remove_file(backup);
+    }
+    Err(error).context("write into original")
 }
 
 /// Puts the finished copy in the place of the original. The first original is kept for good.
@@ -294,6 +421,13 @@ fn replace_dated(
     if fs::symlink_metadata(path)?.is_symlink() {
         bail!("{} is a link; use the real file", path.display());
     }
+    let saved = saved_path(path)?;
+    if saved.exists() {
+        bail!(
+            "an earlier save was cut off. If the photo is damaged, replace it with {}; otherwise delete that file",
+            saved.display()
+        );
+    }
     let meta = fs::metadata(path)?;
     if cfg!(windows) && meta.permissions().readonly() {
         bail!("the file is write-protected");
@@ -317,7 +451,11 @@ fn replace_dated(
     if patiently("read original again", || fs::read(path))? != old.content {
         bail!("file was changed by another program; nothing written");
     }
-    let mut lost = install(tmp, path, &old)?;
+    let mut lost = if old.dates.created_fits(&tmp.0) {
+        install(tmp, path, &old)?
+    } else {
+        overwrite(tmp, path, &old, &after)?
+    };
     match patiently("read again", || fs::read(path)) {
         Ok(now) if now == after => {}
         Ok(_) => bail!(
@@ -343,6 +481,75 @@ pub fn create(path: &Path, make: impl FnOnce(&Path) -> Result<()>) -> Result<()>
     patiently("create file", || fs::rename(&tmp.0, path))?;
     flush_folder(path);
     Ok(())
+}
+
+#[cfg(test)]
+mod overwriting {
+    use super::*;
+
+    fn start(test: &str) -> (PathBuf, Original, Temp) {
+        let dir = std::env::temp_dir().join(format!("geosetter-{test}-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("a.jpg");
+        fs::write(&f, "the old content").unwrap();
+        let meta = fs::metadata(&f).unwrap();
+        let old = Original {
+            content: b"the old content".to_vec(),
+            dates: Dates::of(&meta).unwrap(),
+            meta,
+        };
+        let new = temp(&f, "new").unwrap();
+        fs::write(&new.0, "new").unwrap();
+        (f, old, new)
+    }
+
+    fn files(photo: &Path) -> Vec<String> {
+        let mut v: Vec<_> = fs::read_dir(photo.parent().unwrap())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        v.sort();
+        v
+    }
+
+    #[test]
+    fn keeps_the_file_itself_and_a_backup() {
+        let (f, old, new) = start("in-place");
+        let created = old.meta.created().ok();
+        std::thread::sleep(Duration::from_secs(3)); // more than what counts as rounding
+        overwrite(new, &f, &old, b"new").unwrap();
+        assert_eq!(fs::read(&f).unwrap(), b"new");
+        assert_eq!(fs::read(backup_path(&f).unwrap()).unwrap(), old.content);
+        assert_eq!(files(&f), ["a.jpg", "a.jpg_original"]);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            assert_eq!(fs::metadata(&f).unwrap().ino(), old.meta.ino());
+        }
+        // Some drives show the older one of the creation and the modification date.
+        old.dates.give(&f);
+        assert_eq!(fs::metadata(&f).unwrap().created().ok(), created);
+    }
+
+    #[test]
+    fn stops_if_the_photo_was_changed() {
+        let (f, old, new) = start("changed");
+        fs::write(&f, "someone else").unwrap();
+        // Also the backup cannot be made from it.
+        overwrite(new, &f, &old, b"new").unwrap_err();
+        assert_eq!(fs::read(&f).unwrap(), b"someone else");
+        assert_eq!(files(&f), ["a.jpg"]);
+    }
+
+    #[test]
+    fn a_cut_off_save_is_found_and_not_buried() {
+        let (f, _, new) = start("cut-off");
+        fs::rename(&new.0, saved_path(&f).unwrap()).unwrap();
+        assert_eq!(interrupted(f.parent().unwrap()).unwrap(), ["a.jpg"]);
+        let error = replace(&f, |_| unreachable!()).unwrap_err().to_string();
+        assert!(error.contains("a.jpg_saved"), "{error}");
+        assert_eq!(files(&f), ["a.jpg", "a.jpg_saved"]);
+    }
 }
 
 /// Other programs, and ExifTool itself, open files in ways that stop everyone else on Windows.
@@ -408,6 +615,32 @@ mod tests {
         assert_eq!(kept.unwrap(), ["the drive did not keep the file date"]);
         assert_eq!(fs::read(&f).unwrap(), b"new");
         assert_eq!(files(&f), ["a.jpg", "a.jpg_original"]);
+    }
+
+    /// A creation date older than the modification date, which simple Samba servers cannot store
+    /// for a new file, and the other way round.
+    #[test]
+    fn keeps_any_creation_date() {
+        for (test, shift) in [("later", 3600), ("earlier", -3600i64)] {
+            let f = photo(test);
+            let now = std::time::SystemTime::now();
+            let step = Duration::from_secs(shift.unsigned_abs());
+            let modified = if shift > 0 { now + step } else { now - step };
+            let mut dates = Dates::of(&fs::metadata(&f).unwrap()).unwrap();
+            dates.modified = modified;
+            dates.set(&f).unwrap();
+            std::thread::sleep(Duration::from_secs(12)); // Windows remembers dates for 10 seconds
+            let before = fs::metadata(&f).unwrap();
+            let lost = replace(&f, |copy| Ok(fs::write(copy, "new")?)).unwrap();
+            std::thread::sleep(Duration::from_secs(12));
+            let after = fs::metadata(&f).unwrap();
+            eprintln!("{test}: {before:?} {after:?}");
+            assert_eq!(lost, [""; 0]);
+            let created = [&before, &after].map(|m| m.created().unwrap());
+            let gap = created[1].duration_since(created[0]);
+            assert!(gap.unwrap_or_else(|e| e.duration()) <= Duration::from_secs(2));
+            assert_eq!(files(&f), ["a.jpg", "a.jpg_original"]);
+        }
     }
 
     fn run(program: &str, args: &[&str]) -> bool {

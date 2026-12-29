@@ -2,7 +2,7 @@
 //!
 //! | | Windows | macOS | Linux |
 //! |---|---|---|---|
-//! | created | yes | yes | not settable by any program |
+//! | created | yes, or by `safe::overwrite` | same | not settable by any program |
 //! | modified, accessed | yes | yes | yes |
 //! | permissions | ACL, by `ReplaceFileW` | mode | mode, ACL |
 //! | owner, group | `ReplaceFileW` | yes | yes |
@@ -63,6 +63,29 @@ impl Dates {
             let _ = self.set(file);
         }
         self.arrived(file)
+    }
+
+    /// Whether a new file can take the creation date. Some network drives show when the file
+    /// itself was made, whatever they are told. Linux cannot set it at all, so there it is
+    /// not asked for.
+    pub fn created_fits(&self, file: &Path) -> bool {
+        #[cfg(any(target_os = "macos", windows))]
+        {
+            let fits = || {
+                let now = fs::metadata(file).and_then(|m| m.created());
+                now.is_ok_and(|t| close(t, self.created))
+            };
+            if !fits() {
+                std::thread::sleep(Duration::from_millis(250));
+                let _ = self.set(file);
+            }
+            fits()
+        }
+        #[cfg(not(any(target_os = "macos", windows)))]
+        {
+            let _ = file;
+            true
+        }
     }
 
     pub fn set(&self, file: &Path) -> Result<()> {

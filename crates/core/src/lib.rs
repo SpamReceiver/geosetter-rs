@@ -6,3 +6,5 @@ mod rights;
 mod safe;
 pub mod text;
 pub mod track;
+
+pub use safe::interrupted;

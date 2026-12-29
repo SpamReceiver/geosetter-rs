@@ -101,6 +101,8 @@ struct Reading {
     photos: Vec<Photo>,
     /// How many photos are left to read.
     rest: usize,
+    /// Files in the folder that a cut-off save may have left damaged.
+    interrupted: Vec<String>,
 }
 
 /// What is `None` stays as it is in the photo.
@@ -320,6 +322,7 @@ fn open_folder(
     Ok(Reading {
         photos,
         rest: count,
+        interrupted: geosetter_core::interrupted(&folder).unwrap_or_default(),
     })
 }
 
@@ -340,6 +343,7 @@ fn read_rest(
     Ok(Reading {
         photos,
         rest: rest.len(),
+        interrupted: Vec::new(), // told when the folder was opened
     })
 }
 
