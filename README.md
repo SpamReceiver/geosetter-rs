@@ -19,7 +19,7 @@ An independent project, not affiliated with or endorsed by GeoSetter. See [Ackno
 - List only the photos without a location.
 - See the last selected photo in a large preview with its metadata, and choose which fields appear.
 - Double-click the preview to open the photo in its own window, for example on a second screen, and zoom and pan in full detail.
-- Edit capture time, title, description, keywords, artist and copyright by double-clicking them. A pencil marks these fields; the others are only shown.
+- Edit capture time, title, description, keywords, artist, copyright, city, region, country and country code by double-clicking them. A pencil marks these fields; the others are only shown.
 - Choose the map style: streets, light, dark, topographic, satellite, or an own style or tile address. The choice is remembered.
 - Find the buttons in groups: marker and photo location, direction, quick zoom, show or hide, and map. Icons and mouse-over texts explain them, and switches that only change the view look different from actions.
 - Resize the photo list, the map, the preview and the metadata; hide or move the last two. The layout is remembered.
@@ -38,6 +38,10 @@ An independent project, not affiliated with or endorsed by GeoSetter. See [Ackno
 **Record where the camera pointed** (desktop app)
 
 - Click what was photographed to store direction, view point and distance. The map shows what each photo covers.
+
+**Add place names** (desktop app)
+
+- Work out city, region and country from the position and store them in the selected photos, in English or German. Existing names are replaced only if you agree. The names are part of the app, so no position is sent anywhere.
 
 **Remove the location** (desktop app)
 
@@ -64,7 +68,7 @@ An independent project, not affiliated with or endorsed by GeoSetter. See [Ackno
 
 - Windows: an installer that includes ExifTool. macOS and Linux: build from source.
 
-Not possible yet: writing place names into photos, exporting tracks or maps.
+Not possible yet: exporting tracks or maps.
 
 ## Command line
 
@@ -108,6 +112,13 @@ To record where the camera pointed, select placed photos, choose **Set direction
 - Drag the round view point to correct the direction. Hold Alt to keep the angle and change only the distance.
 - If a photo with a view point is moved, its direction follows. A direction without a view point, as phones store it, stays as it is.
 - Directions are written relative to true north, with the view point and its distance.
+
+To store place names, select photos with a position, choose **Add place names**, check the names and then choose **Review and save**.
+
+- City, region, country and the three-letter country code go to XMP, and to IPTC where the photo already has the field. For RAW files they go to the XMP sidecar.
+- The app takes the closest place, allowing for the size of larger cities. It does not know borders, so near the edge of a city or country it can pick the neighbor. Correct a name by editing it in **Metadata**.
+- A photo with no place within about 30 km gets no names. If you move a photo, names that are not saved yet are dropped.
+- The data is from [GeoNames](https://www.geonames.org) and part of the app: places with more than 500 people, and seats of local government.
 
 To take the location out of photos, select them and choose **Remove location**, then **Review and save**. This removes all GPS data and the place names in IPTC and XMP; untick the box in the review to keep the names.
 
@@ -175,6 +186,8 @@ Needs Node 22 or newer, ExifTool on the `PATH` and the [Tauri prerequisites](htt
 
 The built-in help is `src/help.html`, and `src/help.de.html` in German. The German texts of the app are in `src/de.ts`, by their English ones. `npm run check` fails if a text is not translated, if a button or field is missing from the help, or if the help names one that no longer exists.
 
+The place names are in `src-tauri/places.tsv.gz`. `node get-places.mjs` makes that file from the current data of GeoNames.
+
 Run `npm run build` here once before using `cargo` on the whole workspace.
 
 ## How files are written
@@ -227,6 +240,8 @@ Privacy: the app loads maps and looks up places on the internet, and sends no ph
 This project is inspired by [GeoSetter](https://geosetter.de), the Windows freeware for geotagging photos created by Friedemann Schmidt. Its features and workflows are the model for this one. Thank you, Friedemann, for creating GeoSetter and making it freely available.
 
 geosetter-rs is written from scratch and contains no GeoSetter code. GeoSetter is © Friedemann Schmidt.
+
+The place names in the desktop app are from [GeoNames](https://www.geonames.org), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). They were selected and shortened for this app.
 
 The icons in the desktop app are from [Lucide](https://lucide.dev), under the [ISC and MIT licences](https://github.com/lucide-icons/lucide/blob/main/LICENSE).
 

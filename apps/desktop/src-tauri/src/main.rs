@@ -1,12 +1,13 @@
 // No console window next to the app on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod names;
 mod place;
 mod thumb;
 
 use geosetter_core::{
     exif,
-    location::Remove,
+    location::{Remove, NAMES},
     text::Texts,
     track::{self, Point},
 };
@@ -91,6 +92,8 @@ struct Photo {
     view: Option<(f64, f64)>,
     fov: Option<f64>,
     places: Vec<String>,
+    /// City, state, country and country code, as far as the photo has them.
+    names: BTreeMap<String, String>,
     removable: bool,
     fixed: bool,
     error: Option<String>,
@@ -175,7 +178,7 @@ struct Saved {
     error: Option<String>,
     /// Saved, but the drive did not keep this.
     lost: Vec<String>,
-    /// The photo as it is now, if a location was removed.
+    /// The photo as it is now, if a location was removed or names of places were written.
     photo: Option<Photo>,
     /// Names of the files that still hold the location which was removed.
     left: Vec<String>,
@@ -223,6 +226,7 @@ fn read(path: PathBuf) -> Photo {
             view: i.view,
             fov: i.fov,
             places: i.places,
+            names: i.names,
             removable: i.removable,
             fixed: i.fixed,
             error: None,
@@ -239,6 +243,7 @@ fn read(path: PathBuf) -> Photo {
             view: None,
             fov: None,
             places: Vec::new(),
+            names: BTreeMap::new(),
             removable: false,
             fixed: false,
             error: Some(format!("{e:#}")),
@@ -466,11 +471,18 @@ fn save_one(change: &Change) -> Result<Saved, String> {
         photo: None,
         left: Vec::new(),
     };
+    let named = NAMES
+        .iter()
+        .any(|(id, _)| change.texts.get(*id).is_some_and(|v| !v.is_empty()));
     let Some(level) = change.remove else {
+        if NAMES.iter().any(|(id, _)| change.texts.contains_key(*id)) {
+            saved.photo = Some(read(change.path.clone()));
+        }
         return Ok(saved);
     };
-    // A position that was assigned after the removal is not what was removed.
-    let own = |file: &Path| change.position.is_some() && exif::written_to(&change.path, file);
+    // What was assigned after the removal is not what was removed.
+    let own =
+        |file: &Path| (change.position.is_some() || named) && exif::written_to(&change.path, file);
     saved.left = exif::location_left(exiftool(), &change.path, level.into())
         .map_err(|e| format!("{e:#}"))?
         .iter()
@@ -729,6 +741,13 @@ fn find_place(
         .map_err(|e| format!("{e:#}"))
 }
 
+/// The names of the places at these positions; `None` where no place is near. Nothing is sent.
+#[tauri::command(async)]
+fn place_names(at: Vec<(f64, f64)>, language: String) -> Vec<Option<names::Names>> {
+    let places = names::Places::included();
+    at.into_iter().map(|p| places.near(p, &language)).collect()
+}
+
 /// The usual menu, but Quit closes the main window. The Quit of macOS ends the app at once,
 /// so the app could not ask about unsaved changes.
 #[cfg(target_os = "macos")]
@@ -801,7 +820,8 @@ fn main() {
             match_track,
             track_time_at,
             correct_times,
-            find_place
+            find_place,
+            place_names
         ])
         .run(tauri::generate_context!())
         .expect("cannot start the window");
