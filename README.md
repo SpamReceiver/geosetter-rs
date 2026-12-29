@@ -8,13 +8,14 @@ An independent project, not affiliated with or endorsed by GeoSetter. See [Ackno
 
 **Place photos on the map** (desktop app)
 
-- Open a folder of JPEG, TIFF or RAW photos (DNG, CR2, CR3, NEF, ARW, ORF, RW2, RAF) and see them as upright thumbnails and as dots on the map.
+- Open a folder of JPEG, TIFF or RAW photos (DNG, CR2, CR3, NEF, ARW, ORF, RW2, RAF), or drop it on the window, and see them as upright thumbnails and as dots on the map.
 - Set a marker on the map, or take it from another photo, and assign it to all selected photos. Step back and forth through earlier marker positions.
+- Drag photos from the list onto the map, or drag a photo on the map to move it.
 - Stop reading a large folder at any time, work with the photos read so far, and read the others later.
 - Select a range of photos in the list with a click and a Shift-click.
 - Save the marker as a named favorite, and use it again in any folder. Favorites stay on your computer.
 - Search the map for a place, an address or coordinates, and set the marker there.
-- Click a photo on the map to select it and scroll the list to it.
+- Click a photo on the map to select it and scroll the list to it. If you like, the map follows the photo you select in the list.
 - List only the photos without a location.
 - See the last selected photo in a large preview with its metadata, and choose which fields appear.
 - Double-click the preview to open the photo in its own window, for example on a second screen, and zoom and pan in full detail.
@@ -27,7 +28,7 @@ An independent project, not affiliated with or endorsed by GeoSetter. See [Ackno
 **Match photos to a GPS track** (desktop app and command line)
 
 - Read GPX, KML, GeoJSON and CSV tracks and place photos by their capture time, with positions and altitudes worked out between track points.
-- In the desktop app: load several track files at once, choose the camera time zone, and correct a wrong camera clock with a slider or a reference photo.
+- In the desktop app: load several track files at once, choose the columns of a CSV file that the app does not recognise, choose the camera time zone, and correct a wrong camera clock with a slider or a reference photo.
 
 **Record where the camera pointed** (desktop app)
 
@@ -73,14 +74,16 @@ Requires Rust 1.89 or newer and [ExifTool](https://exiftool.org) (12.58 or newer
 
 Open a folder, click the map to set the red marker, select photos, choose **Assign** and then **Review and save**.
 
+You can also place photos without the marker: drag them from the list and drop them on the map. If you drag one of several selected photos, all of them move. A photo on the map can be dragged to another place; the app asks before it moves.
+
 Choose **Favorites** to save the marker under a name. Clicking a favorite moves the marker and the map there, ready for **Assign**. A favorite keeps the altitude if the marker came from a photo that has one.
 
-Or place photos by their capture time: choose **Match all to a track** (or select some photos first) and pick GPX, KML, GeoJSON or CSV files.
+Or place photos by their capture time: choose **Match all to a track** (or select some photos first) and pick GPX, KML, GeoJSON or CSV files, or drop the files on the window.
 
 - Set the camera time zone if the photos did not store one. It is never guessed.
 - If the camera clock was wrong, slide until the photos sit right, or use a reference photo: click where it was taken, or enter the time a clock in it shows.
 - Photos outside the track, in long gaps or already placed stay as they are, unless you choose to replace positions.
-- CSV files need a header with time, latitude and longitude columns; common English and German names are recognised.
+- CSV files need a header. Common English and German names of columns are recognised; for others, the app shows the first lines and asks which column is which. It also asks for the time zone if the times do not have one. The choice is remembered.
 - Only position and altitude are written. The capture time in the photo is not corrected.
 
 To record where the camera pointed, select placed photos, choose **Set direction** and click what you photographed. Each photo gets its own angle to that point.
@@ -98,6 +101,8 @@ To take the location out of photos, select them and choose **Remove location**, 
 - Titles, descriptions, keywords and file names are neither changed nor checked.
 
 To select several photos in the list, click the first and Shift-click the last. Ctrl-click (Cmd on a Mac) adds or removes one photo; Ctrl+Shift-click adds a range. On the map, Ctrl-click or Shift-click adds or removes one photo.
+
+Switch on **Follow photo** to move the map to each photo you select in the list.
 
 Choose **Only without location** above the photo list to hide photos that already have a position. Selected photos stay listed.
 
@@ -165,6 +170,8 @@ The original is not opened for writing, with one exception described below:
 3. Carry over dates, permissions, owner and extended attributes; flush to disk.
 4. Keep the first original as `<name>_original`. Later writes never replace it.
 5. Stop if another program changed the photo meanwhile; otherwise swap the copy in.
+
+ExifTool keeps running while the app is open, because starting it takes longer than most of its work. It ends together with the app.
 
 Any error or ExifTool warning stops the write and leaves the photo as it was. On Windows, a file that another program has open is tried again for up to 10 seconds before that.
 

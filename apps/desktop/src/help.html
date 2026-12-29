@@ -7,9 +7,10 @@
     <li>Choose <b>Open folder</b>. The photos appear in the list. Subfolders are not included. If that takes too long, choose <b>Stop</b>.</li>
     <li>Click the map where a photo was taken. A red marker appears.</li>
     <li>Select one or more photos in the list.</li>
-    <li>Choose <b>Assign to … photos</b>. The photos move to the marker, but nothing is written yet.</li>
+    <li>Choose <b>Assign to … photos</b>. The photos move to the marker, but nothing is written yet. You can also <a href="#move">drag the photos onto the map</a>.</li>
     <li>Choose <b>Review and save</b>, check the list and choose <b>Save</b>.</li>
   </ol>
+  <p>You can also drag a folder from your file manager onto the window to open it.</p>
   <p>If you recorded a GPS track, the app can place the photos by their capture time. See <a href="#track">Match photos to a track</a>.</p>
   <p>When you start the app again, it opens the last folder. See <a href="#restart">After a restart</a>.</p>
   <p>Press <kbd>F1</kbd> anywhere to open the help for what you are doing.</p>
@@ -47,7 +48,7 @@
   <h3>Direction</h3>
   <p><b>Set direction</b> records what the selected photos look at. See <a href="#direction">Camera direction</a>.</p>
   <h3>Quick zoom</h3>
-  <p><b>Zoom to all</b> shows all placed photos, <b>Zoom to selection</b> only the selected ones.</p>
+  <p><b>Zoom to all</b> shows all placed photos, <b>Zoom to selection</b> only the selected ones. While the switch <b>Follow photo</b> is on, the map moves to each photo that you select in the list, without zooming.</p>
   <h3>Show or hide</h3>
   <p>These are switches: they change what you see, never your photos.</p>
   <dl>
@@ -59,6 +60,16 @@
   </dl>
   <h3>Map</h3>
   <p>The map background needs an internet connection. Without one, you still see photos, marker and tracks. To change how the map looks, see <a href="#style">Map style</a>.</p>
+</section>
+
+<section id="move" title="Move photos with the mouse">
+  <p>You can place photos without the red marker.</p>
+  <ul>
+    <li>Drag a photo from the list and drop it on the map where it was taken. If you drag one of several selected photos, all of them move there. Press <kbd>Esc</kbd> to stop without moving them.</li>
+    <li>Drag a photo that is already on the map to move it. The app asks first, so that a slip of the mouse does no harm. Only this photo moves, even if several are selected.</li>
+  </ul>
+  <p>Nothing is written until you choose <b>Review and save</b>, and <b>Undo last change</b> takes the move back. An altitude stored in the photo stays.</p>
+  <p>Without a mouse, use the red marker and <b>Assign to … photos</b>. See <a href="#map">Map and marker</a>.</p>
 </section>
 
 <section id="style" title="Map style">
@@ -114,7 +125,7 @@
   <p>If you carried a GPS logger or a phone that recorded your way, photos can be placed by their capture time.</p>
   <ol>
     <li>Select the photos, or select none to use all of them.</li>
-    <li>Choose <b>Match … to a track</b> at the top and pick one or more GPX, KML, GeoJSON or CSV files.</li>
+    <li>Choose <b>Match … to a track</b> at the top and pick one or more GPX, KML, GeoJSON or CSV files. Or drag the files from your file manager onto the window.</li>
     <li>Choose the <b>Camera time zone</b> if the app asks for it. It asks only if photos did not store one.</li>
     <li>Check on the map that the photos sit where you took them.</li>
     <li>Choose <b>Set …</b>, then <b>Review and save</b> in the main window.</li>
@@ -133,7 +144,15 @@
   <h3>Track files</h3>
   <ul>
     <li>Track points need a time. In a KML file, only tracks with times are used.</li>
-    <li>CSV files need a first line that names the time, latitude and longitude columns. Times need <code>Z</code> or a UTC offset such as <code>+02:00</code>.</li>
+    <li>CSV files need a first line that names the columns.</li>
+  </ul>
+  <h3>Columns of a CSV file</h3>
+  <p>Common English and German column names are recognised. Otherwise the app shows the first lines of the file and asks:</p>
+  <ul>
+    <li>Choose the <b>Time column</b>, <b>Latitude column</b> and <b>Longitude column</b>, and the <b>Altitude column</b> if there is one. Then choose <b>Use these columns</b>.</li>
+    <li>If the times in the file have no time zone, choose the <b>Time zone of the track</b>. Many loggers record in UTC; choose UTC+00:00 for them. The app never guesses it.</li>
+    <li>Date and time must be in one column, like <code>2026-05-31 14:30:00</code>, <code>2026/05/31 14:30:00</code> or <code>31.05.2026 14:30:00</code>. Positions must be decimal degrees.</li>
+    <li>Your choice is remembered on this computer and offered for the next file with the same columns.</li>
   </ul>
 </section>
 
@@ -209,7 +228,7 @@
   <ul>
     <li>the last folder, and reads its photos again, including new ones; if that takes too long, choose <b>Stop</b></li>
     <li>whether <b>Only without location</b> is on</li>
-    <li>whether <b>Photo positions</b>, <b>Selected direction</b>, <b>Other directions</b> and <b>Favorites</b> are on</li>
+    <li>whether <b>Photo positions</b>, <b>Selected direction</b>, <b>Other directions</b>, <b>Favorites</b> and <b>Follow photo</b> are on</li>
     <li>the size and place of the main window and the photo window, the list and the areas next to the map</li>
   </ul>
   <p>Selected photos, the red marker and changes that you have not saved are not kept. The app asks before you exit with unsaved changes.</p>

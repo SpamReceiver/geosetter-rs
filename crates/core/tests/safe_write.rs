@@ -98,9 +98,24 @@ mod unix {
     /// An ExifTool that runs `after` once it has written `$copy`.
     fn faulty(photo: &Path, after: &str) -> String {
         let script = photo.with_file_name("tool.sh");
-        fs::write(&script, format!(
-            "#!/bin/sh\nin=$(cat; echo .)\nin=${{in%.}}\nprintf '%s' \"$in\" | exiftool \"$@\" || exit 1\n\
-             case \"$in\" in *overwrite_original*) copy=$(printf '%s' \"$in\" | tail -n1)\n{after}\n;; esac\n")).unwrap();
+        // Each command goes to an ExifTool of its own, whose answer is held back until `after` is done.
+        let text = r#"#!/bin/sh
+all=
+while IFS= read -r line; do
+  all="$all$line
+"
+  case "$line" in
+    -echo4) copy=$last ;;
+    -execute*)
+      out=$(printf '%s-stay_open\nFalse\n' "$all" | exiftool "$@")
+      case "$all" in *overwrite_original*) AFTER ;; esac
+      printf '%s\n' "$out"
+      all= ;;
+  esac
+  last=$line
+done
+"#;
+        fs::write(&script, text.replace("AFTER", after)).unwrap();
         fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
         script.to_str().unwrap().to_owned()
     }

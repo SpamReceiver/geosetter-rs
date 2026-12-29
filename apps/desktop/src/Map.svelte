@@ -24,10 +24,12 @@
     /** `reach` is the radius of a photo's dot in metres: closer clicks hit the photo itself. */
     onplace: (at: LatLon, reach: number) => void;
     onpick: (path: string, more: boolean) => void;
+    /** Photos can be dragged if this is given. The photo goes back if the answer is no. */
+    onmove?: (path: string, at: LatLon) => Promise<boolean>;
   };
   let {
     photos, selected, marker, showPhotos, lines = [], showDirection = false, showDirections = false, aiming = false,
-    onplace, onpick, onview,
+    onplace, onpick, onview, onmove,
   }: Props = $props();
 
   let box: HTMLDivElement;
@@ -117,6 +119,27 @@
     map.fitBounds([[west, south], [east, north]], { padding: 40, maxZoom: 16, duration: 0 });
   }
 
+  /** Moves a place to the middle, without zooming. */
+  export function center(at: LatLon) {
+    map?.resize();
+    map?.jumpTo({ center: lngLat(at) });
+  }
+
+  /** The place at a point of the window, or null if the map is not there or something covers it. */
+  export function under(x: number, y: number): LatLon | null {
+    if (!map || !box.contains(document.elementFromPoint(x, y))) return null;
+    const { left, top } = box.getBoundingClientRect();
+    const p = map.unproject([x - left, y - top]).wrap();
+    return [p.lat, p.lng];
+  }
+
+  async function move(path: string, dot: maplibregl.Marker) {
+    const p = dot.getLngLat().wrap();
+    if (await onmove?.(path, [p.lat, p.lng])) return;
+    const at = photos.find((p) => p.path === path)?.at;
+    if (at) dot.setLngLat(lngLat(at));
+  }
+
   $effect(() => {
     if (!ready || !map) return;
     const seen = new Set<string>();
@@ -133,7 +156,9 @@
           e.stopPropagation();
           onpick(p.path, e.ctrlKey || e.metaKey || e.shiftKey);
         });
-        dot = new maplibregl.Marker({ element: el }).setLngLat(lngLat(p.at)).addTo(map);
+        const made = new maplibregl.Marker({ element: el, draggable: !!onmove }).setLngLat(lngLat(p.at)).addTo(map);
+        made.on('dragend', () => move(p.path, made));
+        dot = made;
         dots.set(p.path, dot);
       }
       dot.setLngLat(lngLat(p.at));

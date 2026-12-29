@@ -51,13 +51,17 @@ pub fn taken(tool: &str, photo: &Path, fallback: Option<&str>) -> Result<(i64, b
 pub fn instant(taken: &str, zone: &str) -> Result<i64> {
     let local = jiff::civil::DateTime::strptime("%Y:%m:%d %H:%M:%S", taken.trim())
         .with_context(|| format!("bad capture time {taken:?}"))?;
-    let zone = match zone.trim() {
-        "Z" => jiff::tz::TimeZone::UTC,
+    Ok(self::zone(zone)?.to_timestamp(local)?.as_second())
+}
+
+/// `Z`, an offset or the name of a time zone.
+pub(crate) fn zone(name: &str) -> Result<jiff::tz::TimeZone> {
+    match name.trim() {
+        "Z" => Ok(jiff::tz::TimeZone::UTC),
         z => jiff::fmt::temporal::DateTimeParser::new()
             .parse_time_zone(z)
-            .with_context(|| format!("bad time zone {z:?}"))?,
-    };
-    Ok(zone.to_timestamp(local)?.as_second())
+            .with_context(|| format!("bad time zone {z:?}")),
+    }
 }
 
 /// JPEG and TIFF receive the data themselves; everything else goes to an XMP sidecar.

@@ -29,4 +29,4 @@ The app shows its window with Microsoft Edge WebView2, a part of Windows. If it 
 
 ## What stays on your computer
 
-Favorites, the path of the last folder, the filter, the size and place of the windows, the layout, the map style and the search service you entered are stored in the app's data folder, unencrypted. An own map address can contain a key.
+Favorites, the path of the last folder, the filter, the size and place of the windows, the layout, the map style, the search service you entered, and the columns and time zone you chose for CSV track files are stored in the app's data folder, unencrypted. An own map address can contain a key.

@@ -11,6 +11,7 @@
   import ImageUpIcon from '@lucide/svelte/icons/image-up';
   import ImagesIcon from '@lucide/svelte/icons/images';
   import LayersIcon from '@lucide/svelte/icons/layers';
+  import LocateFixedIcon from '@lucide/svelte/icons/locate-fixed';
   import MapPinIcon from '@lucide/svelte/icons/map-pin';
   import MapPinCheckIcon from '@lucide/svelte/icons/map-pin-check';
   import MapPinOffIcon from '@lucide/svelte/icons/map-pin-off';
@@ -21,11 +22,12 @@
   import StarIcon from '@lucide/svelte/icons/star';
   import TablePropertiesIcon from '@lucide/svelte/icons/table-properties';
   import Undo2Icon from '@lucide/svelte/icons/undo-2';
-  import { ask, beforeExit, folderReady, loadTrack, openFolder, pickFolder, pickTracks, readRest, save, stopReading, type LatLon, type Photo, type Place, type Progress, type TrackPoint } from './api';
+  import { ask, beforeExit, folderReady, isTrack, loadTrack, onDrop, openFolder, pickFolder, pickTracks, readRest, save, stopReading, unclearCsv, type Columns as CsvColumns, type LatLon, type Layout, type Photo, type Place, type Progress, type TrackPoint } from './api';
   import { aim, formatDirection } from './geo';
   import Areas, { type Edit } from './Areas.svelte';
   import { layout } from './layout.svelte';
   import { session } from './session.svelte';
+  import Columns from './Columns.svelte';
   import Favorites from './Favorites.svelte';
   import Help from './Help.svelte';
   import Map from './Map.svelte';
@@ -64,6 +66,11 @@
   let help = $state(''); // the open help topic
   let styling = $state(false);
   let matching = $state.raw<{ track: TrackPoint[]; names: string } | null>(null);
+  // A CSV file whose columns the person is asked for. `answer` gets null if they cancel.
+  let asked = $state.raw<{ path: string; layout: Layout; answer: (columns: CsvColumns | null) => void } | null>(null);
+  // Photos being dragged from the list, with the place of the pointer.
+  let carried = $state.raw<{ paths: string[]; x: number; y: number } | null>(null);
+  let hovering = $state(false); // files from another program are over the window
   let saves = $state(0);
   // Looking for the last folder; choosing another one ends that.
   let resuming = false;
@@ -152,11 +159,30 @@
   }
 
   async function choose() {
-    if (!(await mayDiscard('open another folder', 'Discard changes'))) return;
-    if (resuming) message = '';
-    resuming = false;
+    if (!(await mayLeave())) return;
     const picked = await pickFolder();
     if (picked) await openPhotos(picked);
+  }
+
+  async function mayLeave() {
+    if (!(await mayDiscard('open another folder', 'Discard changes'))) return false;
+    if (resuming) message = '';
+    resuming = false;
+    return true;
+  }
+
+  /** Whether something else must be finished first. */
+  const locked = () => !!busy || asking || !!document.querySelector('dialog[open]');
+
+  /** Takes a folder or track files dragged from another program. */
+  async function dropped(paths: string[]) {
+    if (locked() || !paths.length) return;
+    if (paths.every(isTrack)) {
+      if (toMatch.length) await useTracks(paths);
+      else message = 'Open a folder with photos first, then drop the track files.';
+    } else if (paths.length === 1 && (await folderReady(paths[0]).catch(() => false))) {
+      if (await mayLeave()) await openPhotos(paths[0]);
+    } else message = 'Drop one folder with photos, or track files: GPX, KML, GeoJSON or CSV.';
   }
 
   /** Opens the folder of the last session. A drive that is not connected can take long to answer, so nothing is locked meanwhile. */
@@ -174,6 +200,7 @@
 
   onMount(() => {
     void beforeExit(() => mayDiscard('exit', 'Exit without saving'));
+    void onDrop((over) => (hovering = over && !locked()), dropped);
     void resume();
   });
 
@@ -237,6 +264,11 @@
     else selected = [...selected, path];
   }
 
+  /** The map moves to the photo selected last, if the person wants that. */
+  function follow() {
+    if (session.follow && focused?.at) map.center(focused.at);
+  }
+
   // Selects every listed photo from the anchor to this one, which comes last and so becomes the focused photo.
   function pickRange(path: string, more: boolean) {
     const paths = shown.filter((p) => listed.has(p.path)).map((p) => p.path);
@@ -274,11 +306,65 @@
   }
 
   function assign() {
-    if (!marker) return;
+    if (marker) move(selected, trail[step]);
+  }
+
+  function move(paths: string[], to: { at: LatLon; ele: number | null }) {
     past = [...past, pending];
-    const next = { ...pending };
-    for (const path of selected) next[path] = { ...next[path], ...trail[step] };
-    pending = next;
+    pending = { ...pending, ...Object.fromEntries(paths.map((path) => [path, { ...pending[path], ...to }])) };
+  }
+
+  /** A slip of the mouse must not move a photo that is already placed. */
+  async function moveOnMap(path: string, at: LatLon) {
+    if (asking) return false;
+    asking = true;
+    try {
+      const name = photos.find((p) => p.path === path)?.name;
+      if (!(await ask(`Move ${name} to this place?`, 'Move photo'))) return false;
+    } finally {
+      asking = false;
+    }
+    move([path], { at, ele: null });
+    message = '';
+    return true;
+  }
+
+  /** Starts to drag photos from the list to the map: the selected ones, or another one alone. */
+  function carry(e: PointerEvent, path: string) {
+    if (e.button || e.pointerType !== 'mouse' || e.shiftKey || e.ctrlKey || e.metaKey) return;
+    const from = [e.clientX, e.clientY];
+    const listening = new AbortController();
+    const { signal } = listening;
+    const drag = ({ clientX: x, clientY: y }: PointerEvent) => {
+      // A click may shake a little.
+      if (!carried && Math.hypot(x - from[0], y - from[1]) < 6) return;
+      aiming = false;
+      carried = { paths: carried?.paths ?? (selected.includes(path) ? selected : [path]), x, y };
+    };
+    const end = () => {
+      listening.abort();
+      carried = null;
+    };
+    const drop = ({ clientX, clientY }: PointerEvent) => {
+      const paths = carried?.paths;
+      end();
+      if (!paths) return;
+      // The click that follows must not select anything.
+      const swallow = (e: MouseEvent) => e.stopPropagation();
+      window.addEventListener('click', swallow, { capture: true, once: true });
+      setTimeout(() => window.removeEventListener('click', swallow, true));
+      const at = map.under(clientX, clientY);
+      if (!at) return;
+      selected = paths;
+      anchor = path;
+      move(paths, { at, ele: null });
+      message = '';
+    };
+    window.addEventListener('pointermove', drag, { signal });
+    window.addEventListener('pointerup', drop, { signal });
+    window.addEventListener('pointercancel', end, { signal });
+    window.addEventListener('blur', end, { signal });
+    window.addEventListener('keydown', (e) => e.key === 'Escape' && end(), { signal });
   }
 
   function removeLocation() {
@@ -332,10 +418,26 @@
   async function openTrack() {
     try {
       const picked = await pickTracks();
-      if (!picked?.length) return;
+      if (picked?.length) await useTracks(picked);
+    } catch (e) {
+      message = String(e);
+    }
+  }
+
+  async function useTracks(picked: string[]) {
+    try {
       busy = 'Reading track…';
       message = '';
-      const track = await loadTrack(picked);
+      const columns: Record<string, CsvColumns> = {};
+      for (const path of picked) {
+        const layout = await unclearCsv(path);
+        if (!layout) continue;
+        const chosen = await new Promise<CsvColumns | null>((answer) => (asked = { path, layout, answer }));
+        asked = null;
+        if (!chosen) return;
+        columns[path] = chosen;
+      }
+      const track = await loadTrack(picked, columns);
       const name = picked[0].split(/[\\/]/).at(-1)!;
       matching = { track, names: picked.length === 1 ? name : `${picked.length} track files` };
     } catch (e) {
@@ -360,7 +462,7 @@
   function openHelp() {
     const searching = document.activeElement?.closest('.search');
     const reading = document.activeElement?.closest('[aria-label="Metadata"]');
-    help = matching ? 'track' : styling ? 'style' : reviewing ? 'save' : searching ? 'search' : aiming ? 'direction' : reading ? 'areas' : 'start';
+    help = matching || asked ? 'track' : styling ? 'style' : reviewing ? 'save' : searching ? 'search' : aiming ? 'direction' : reading ? 'areas' : 'start';
   }
 
   function key(e: KeyboardEvent) {
@@ -487,6 +589,10 @@
     <div class="group zoom" role="group" aria-labelledby="group-zoom">
       <span class="caption" id="group-zoom">Quick zoom</span>
       <div class="buttons">
+        <button
+          role="switch" aria-checked={session.follow} title="Follow photo: move the map to each photo you select in the list"
+          onclick={() => { session.follow = !session.follow; follow(); }}
+        ><LocateFixedIcon size={16} /><span class="label">Follow photo</span></button>
         <button title="Zoom to all: show all placed photos on the map" onclick={() => map.fit()}><MaximizeIcon size={16} /><span class="label">Zoom to all</span></button>
         <button disabled={!selected.length} title="Zoom to selection: show the selected photos on the map" onclick={() => map.fit(selected)}><FocusIcon size={16} /><span class="label">Zoom to selection</span></button>
       </div>
@@ -523,7 +629,7 @@
       Only without location ({unplaced.size})
     </button>
     {#if photos.length && !listed.size}<p>No photos without a location.</p>{/if}
-    <ul>
+    <ul ondragstart={(e) => e.preventDefault()}>
       {#each shown as p (p.path)}
         <!-- Hidden rather than removed, so that previews are not loaded again. -->
         <li hidden={!listed.has(p.path)}>
@@ -531,7 +637,8 @@
             class="photo"
             data-path={p.path}
             aria-pressed={selected.includes(p.path)}
-            onclick={(e) => (e.shiftKey ? pickRange : pick)(p.path, e.ctrlKey || e.metaKey)}
+            onpointerdown={(e) => carry(e, p.path)}
+            onclick={(e) => { (e.shiftKey ? pickRange : pick)(p.path, e.ctrlKey || e.metaKey); follow(); }}
           >
             <Thumb path={p.path} />
             <span class="name">{p.name}</span>
@@ -552,7 +659,7 @@
         <Map
           bind:this={map} photos={shown} {selected} {marker} showPhotos={session.showPhotos}
           showDirection={session.showDirection} showDirections={session.showDirections} {aiming}
-          onplace={click} onpick={pickOnMap} onview={(path, view) => setView([path], view)}
+          onplace={click} onpick={pickOnMap} onview={(path, view) => setView([path], view)} onmove={moveOnMap}
         />
         <Search onfound={found} />
         {#if session.showFavorites && !aiming}<Favorites marker={marker && trail[step]} onpick={visit} />{/if}
@@ -573,6 +680,15 @@
     <button class="primary" disabled={!!busy || !changes.length} title="Check the list of changes, then write them to the photos" onclick={review}><SaveIcon size={16} />Review and save</button>
   </footer>
 </div>
+
+{#if carried}
+  <p class="carried" style:left="{carried.x}px" style:top="{carried.y}px">{carried.paths.length} {carried.paths.length === 1 ? 'photo' : 'photos'}</p>
+{/if}
+{#if hovering}<p class="hovering">Drop a folder with photos, or track files</p>{/if}
+
+{#if asked}
+  {#key asked}<Columns path={asked.path} layout={asked.layout} onclose={asked.answer} onhelp={openHelp} />{/key}
+{/if}
 
 {#if matching}
   <Match photos={toMatch} {...matching} onapply={applyMatch} onhelp={openHelp} onclose={() => (matching = null)} />
@@ -678,6 +794,8 @@
   .name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .tag { color: var(--muted); }
   .warn { background: var(--warn); color: var(--warnink); border-radius: 3px; padding: 0 4px; align-self: start; }
+  .carried { position: fixed; z-index: 10; margin: 14px 0 0 14px; padding: 6px 12px; border-radius: 6px; background: var(--ink); color: var(--panel); font-weight: 600; pointer-events: none; }
+  .hovering { position: fixed; inset: 12px; z-index: 10; display: grid; place-items: center; margin: 0; border: 3px dashed var(--accent); border-radius: 12px; background: color-mix(in srgb, var(--panel) 85%, transparent); font-size: 20px; font-weight: 600; pointer-events: none; }
   dialog { max-width: min(700px, 90vw); border: 0; border-radius: 8px; background: var(--panel); color: var(--ink); }
   table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
   td { white-space: pre-line; overflow-wrap: anywhere; }
