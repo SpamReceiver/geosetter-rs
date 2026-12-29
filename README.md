@@ -37,7 +37,7 @@ An independent project, not affiliated with or endorsed by GeoSetter. See [Ackno
 
 **Record where the camera pointed** (desktop app)
 
-- Click what was photographed to store direction, view point and distance. The map shows what each photo covers.
+- Click what was photographed to store direction, view point and distance. The map shows what each photo covers. You can remove the direction again without touching the position.
 
 **Remove the location** (desktop app)
 
@@ -108,6 +108,7 @@ To record where the camera pointed, select placed photos, choose **Set direction
 - Drag the round view point to correct the direction. Hold Alt to keep the angle and change only the distance.
 - If a photo with a view point is moved, its direction follows. A direction without a view point, as phones store it, stays as it is.
 - Directions are written relative to true north, with the view point and its distance.
+- **Remove direction** takes only the direction, view point and distance out of the selected photos. A direction stored in a RAW file itself stays.
 
 To take the location out of photos, select them and choose **Remove location**, then **Review and save**. This removes all GPS data and the place names in IPTC and XMP; untick the box in the review to keep the names.
 

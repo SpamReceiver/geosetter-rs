@@ -17,6 +17,8 @@ export type Photo = {
   direction: number | null;
   /** `direction` counts from magnetic instead of true north. */
   magnetic: boolean;
+  /** The direction that a RAW file holds itself. It stays, because such files are never written. */
+  fixed_direction: number | null;
   /** What was photographed. */
   view: LatLon | null;
   /** Horizontal field of view in degrees. */
@@ -32,10 +34,10 @@ export type Photo = {
 /** `rest` is the number of photos left to read after a stop, `interrupted` names files that a cut-off save may have damaged. */
 export type Reading = { photos: Photo[]; rest: number; interrupted: string[] };
 export type Aim = { degrees: number; view: LatLon; metres: number };
-/** What is null stays as it is in the photo. `remove` takes the old location out first, `all` with the names of places.
+/** What is null stays as it is in the photo. `remove` takes the old location out first, `all` with the names of places, or only the direction.
     `texts` holds new values of editable fields; an empty list removes the field. */
-export type Change = { path: string; remove: 'gps' | 'all' | null; position: LatLon | null; ele: number | null; direction: Aim | null; texts: Record<string, string[]> };
-/** After a removal, `photo` is the photo as it is now and `left` names the files that still hold the location. */
+export type Change = { path: string; remove: 'direction' | 'gps' | 'all' | null; position: LatLon | null; ele: number | null; direction: Aim | null; texts: Record<string, string[]> };
+/** After a removal, `photo` is the photo as it is now and `left` names the files that still hold a removed location. */
 export type Saved = { path: string; error: string | null; lost: string[]; photo: Photo | null; left: string[] };
 
 /** Unix seconds, latitude, longitude, altitude. */

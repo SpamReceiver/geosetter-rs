@@ -192,6 +192,7 @@ fn is_filler(key: &str, after: &Map<String, Value>) -> bool {
             "YCbCrPositioning",
         ],
         "IPTC" => &["ApplicationRecordVersion"],
+        "GPS" => &["GPSVersionID"],
         _ => &[],
     };
     filler.contains(&tag) && !after.keys().any(|k| group_and_tag(k).0 == group)
@@ -341,7 +342,7 @@ pub fn write_position(
 
 /// Writes on a checked copy that then replaces the file; see `safe`.
 /// On any error or warning the original stays as it was.
-/// Whatever is `None` or not among `texts` is left as it is in the photo. The old location is removed first.
+/// Whatever is `None` or not among `texts` is left as it is in the photo. What `remove` names is removed first.
 pub fn write(
     tool: &str,
     photo: &Path,
@@ -504,6 +505,8 @@ pub struct Info {
     pub direction: Option<f64>,
     /// `direction` counts from magnetic instead of true north.
     pub magnetic: bool,
+    /// The direction that a RAW file holds itself. It stays, because such files are never written.
+    pub fixed_direction: Option<f64>,
     /// Latitude and longitude of what was photographed.
     pub view: Option<(f64, f64)>,
     /// Horizontal field of view in degrees, if the focal length and sensor size are known.
@@ -532,6 +535,7 @@ fn info(path: &Path, v: &Value) -> Info {
         ele: num("GPSAltitude"),
         direction: num("GPSImgDirection").map(|d| d.rem_euclid(360.0)),
         magnetic: v["GPSImgDirectionRef"].as_str() == Some("M"),
+        fixed_direction: None,
         view: num("GPSDestLatitude").zip(num("GPSDestLongitude")),
         // A focus distance may follow the angle.
         fov: num("FOV").or_else(|| v["FOV"].as_str()?.split(' ').next()?.parse().ok()),
@@ -570,6 +574,7 @@ pub fn read_info(tool: &str, photo: &Path) -> Result<Info> {
     let (file, sidecar) = target(photo);
     if sidecar {
         (out.fixed, out.removable) = (out.removable, false);
+        out.fixed_direction = out.direction;
     }
     if sidecar && file.exists() {
         gps.push("-XMP-exif:DateTimeOriginal".into());
