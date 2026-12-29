@@ -517,8 +517,8 @@ fn replace_dated(
         ),
         Err(e) => lost.push(format!("the saved file could not be checked ({e:#})")),
     }
-    if !old.dates.give(path) {
-        lost.push("the drive did not keep the file date".into());
+    if let Some(dates) = old.dates.give(path) {
+        lost.push(format!("the drive did not keep the {dates}"));
     }
     Ok(lost)
 }
@@ -703,7 +703,10 @@ mod tests {
             created: Some(never),
         };
         let kept = replace_dated(&f, dates, |copy| Ok(fs::write(copy, "new")?));
-        assert_eq!(kept.unwrap(), ["the drive did not keep the file date"]);
+        assert_eq!(
+            kept.unwrap(),
+            ["the drive did not keep the creation and modification dates"]
+        );
         assert_eq!(fs::read(&f).unwrap(), b"new");
         assert_eq!(files(&f), ["a.jpg", "a.jpg_original"]);
     }
@@ -741,7 +744,7 @@ mod tests {
             assert_eq!(files(&f), ["a.jpg", "a.jpg_original"]);
             if !stored {
                 assert!(!original);
-                assert_eq!(lost, ["the drive did not keep the file date"]);
+                assert_eq!(lost, ["the drive did not keep the creation date"]);
                 continue;
             }
             assert_eq!(lost, [""; 0]);

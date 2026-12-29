@@ -52,16 +52,14 @@ impl Dates {
     }
 
     /// Gives a file these dates. Some network drives refuse, round or overwrite them, which
-    /// is no reason to lose a finished photo, so this only returns whether they arrived.
-    pub fn give(&self, file: &Path) -> bool {
+    /// is no reason to lose a finished photo, so this only returns which ones did not arrive.
+    pub fn give(&self, file: &Path) -> Option<&'static str> {
         for wait in [0, 0, 250, 500] {
             std::thread::sleep(Duration::from_millis(wait));
-            if self.arrived(file) {
-                return true;
-            }
+            self.missing(file)?;
             let _ = self.set(file);
         }
-        self.arrived(file)
+        self.missing(file)
     }
 
     /// Whether only the original file itself can keep the creation date, because a new file
@@ -100,12 +98,19 @@ impl Dates {
         open(file)?.set_times(times).context("set file dates")
     }
 
-    fn arrived(&self, file: &Path) -> bool {
-        let Ok(now) = fs::metadata(file) else {
-            return false;
-        };
-        now.modified().is_ok_and(|t| close(t, self.modified))
-            && !lost(now.created().ok(), self.created)
+    fn missing(&self, file: &Path) -> Option<&'static str> {
+        let now = fs::metadata(file).ok();
+        let modified = now.as_ref().and_then(|m| m.modified().ok());
+        let created = now.and_then(|m| m.created().ok());
+        match (
+            lost(created, self.created),
+            lost(modified, Some(self.modified)),
+        ) {
+            (true, true) => Some("creation and modification dates"),
+            (true, false) => Some("creation date"),
+            (false, true) => Some("modification date"),
+            (false, false) => None,
+        }
     }
 }
 
