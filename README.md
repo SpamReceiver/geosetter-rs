@@ -21,7 +21,7 @@ An independent project, not affiliated with or endorsed by GeoSetter. See [Ackno
 - Double-click the preview to open the photo in its own window, for example on a second screen, and zoom and pan in full detail.
 - Edit capture time, time zone, title, description, keywords, artist, copyright, city, region, country and country code by double-clicking them. A pencil marks these fields; the others are only shown.
 - Choose the map style: streets, light, dark, topographic, satellite, or an own style or tile address. The choice is remembered.
-- Find the buttons in groups: marker and photo location, direction, quick zoom, show or hide, and map. Icons and mouse-over texts explain them, and switches that only change the view look different from actions.
+- One slim bar holds all buttons and leaves the space to the map. Icons are grouped by marker and photo location, direction and quick zoom, and show their name under the mouse. The menus **Tracks and times** and **View** hold the rest.
 - Resize the photo list, the map, the preview and the metadata; hide or move the last two. The layout is remembered.
 - Continue where you left off: the app starts with the last folder, filter, map buttons and window size. This is stored on your computer only.
 
@@ -54,7 +54,7 @@ An independent project, not affiliated with or endorsed by GeoSetter. See [Ackno
 
 **English and German** (desktop app)
 
-- The app starts in the language of your system, and you can change it at the top of the window. This covers buttons, messages and the built-in help. Metadata names and values from ExifTool stay as they are. The command line tool speaks English.
+- The app starts in the language of your system, and you can change it in the **View** menu. This covers buttons, messages and the built-in help. Metadata names and values from ExifTool stay as they are. The command line tool speaks English.
 
 **Built-in help** (desktop app)
 
@@ -91,7 +91,7 @@ You can also place photos without the marker: drag them from the list and drop t
 
 Choose **Favorites** to save the marker under a name. Clicking a favorite moves the marker and the map there, ready for **Assign**. A favorite keeps the altitude if the marker came from a photo that has one.
 
-Or place photos by their capture time: choose **Match all to a track** (or select some photos first) and pick GPX, KML, GeoJSON or CSV files, or drop the files on the window. To let the app find the right tracks, choose **Match to a track folder** instead.
+Or place photos by their capture time: open the menu **Tracks and times**, choose **Match all to a track** (or select some photos first) and pick GPX, KML, GeoJSON or CSV files, or drop the files on the window. To let the app find the right tracks, choose **Match to a track folder** instead.
 
 - Set the camera time zone if the photos did not store one. It is never guessed.
 - If the camera clock was wrong, slide until the photos sit right, or use a reference photo: click where it was taken, or enter the time a clock in it shows.
@@ -99,7 +99,7 @@ Or place photos by their capture time: choose **Match all to a track** (or selec
 - CSV files need a header. Common English and German names of columns are recognised; for others, the app shows the first lines and asks which column is which. It also asks for the time zone if the times do not have one. The choice is remembered.
 - Only position and altitude are written. The capture time in the photo is not corrected.
 
-If the camera clock was wrong, select photos (or none for all) and choose **Correct times**:
+If the camera clock was wrong, select photos (or none for all) and choose **Correct times** in the menu **Tracks and times**:
 
 - Move the times by days, hours, minutes and seconds, or enter the correct time of one photo.
 - Convert them from the time zone of the camera to the one where you took the photos. Summer time counts by date, and the new time zone is stored.
@@ -135,7 +135,7 @@ Choose **Only without location** above the photo list to hide photos that alread
 
 At the next start, the app opens the last folder again, with the same filter, map buttons, layout and window size. If the folder is not available, for example because its drive is not connected, the app starts without photos and says so. Unsaved changes, the selection and the marker are not kept.
 
-The switches **Preview** and **Metadata** above the map show the last selected photo. Hide them, move them beside or below the map, swap them or drag their edges; **Fields** chooses the metadata. The layout is remembered. RAW and TIFF files show the JPEG that the camera embedded, if there is one.
+The switches **Preview** and **Metadata** in the **View** menu show the last selected photo. Hide them, move them beside or below the map, swap them or drag their edges; **Fields** chooses the metadata. The layout is remembered. RAW and TIFF files show the JPEG that the camera embedded, if there is one.
 
 Double-click a metadata field with a pencil to edit it for the photo shown, or click the pencil. Enter or a click elsewhere keeps the text, Esc drops it. Like a new position, it is written with **Review and save**.
 
