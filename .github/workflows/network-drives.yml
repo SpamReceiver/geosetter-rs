@@ -88,3 +88,31 @@ jobs:
           New-Item -ItemType Directory N:\tmp
           $env:TMP = $env:TEMP = "N:\tmp"
           cargo test -p geosetter-core --locked --no-fail-fast -- --nocapture
+
+  # WebDAV. Only the desktop editions of Windows bring the client for it.
+  webdav:
+    runs-on: windows-11-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal; rustup default stable
+      - name: Test on a WebDAV server
+        shell: pwsh
+        run: |
+          cargo test -p geosetter-core --lib --locked --no-run
+          python -m pip install -q wsgidav==4.4.1 cheroot==11.1.2
+          mkdir C:\dav | Out-Null
+          @{ host = '127.0.0.1'; port = 8081; provider_mapping = @{ '/' = 'C:/dav' }
+             simple_dc = @{ user_mapping = @{ '*' = $true } }
+             hotfixes = @{ emulate_win32_lastmod = $true }; property_manager = $true; lock_storage = $true
+          } | ConvertTo-Json -Depth 5 | Set-Content dav.json
+          Start-Process wsgidav "-c dav.json" -NoNewWindow -RedirectStandardOutput dav.txt -RedirectStandardError dav2.txt
+          for ($i = 0; -not (Test-NetConnection 127.0.0.1 -Port 8081 -InformationLevel Quiet) -and $i -lt 30; $i++) { Start-Sleep 1 }
+          Start-Service WebClient
+          net use N: http://127.0.0.1:8081/ /persistent:no
+          New-Item -ItemType Directory N:\tmp
+          $env:TMP = $env:TEMP = "N:\tmp"
+          $env:GEOSETTER_TEST_WEBDAV = 1
+          cargo test -p geosetter-core --lib --locked --no-fail-fast -- --nocapture

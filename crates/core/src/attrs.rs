@@ -2,7 +2,7 @@
 //!
 //! | | Windows | macOS | Linux |
 //! |---|---|---|---|
-//! | created | yes | yes | not settable by any program |
+//! | created | yes, or by `safe::overwrite` | same | by `safe::overwrite` |
 //! | modified, accessed | yes | yes | yes |
 //! | permissions | ACL, by `ReplaceFileW` | mode | mode, ACL |
 //! | owner, group | `ReplaceFileW` | yes | yes |
@@ -38,8 +38,8 @@ fn open(path: &Path) -> Result<File> {
 pub struct Dates {
     pub modified: SystemTime,
     pub accessed: SystemTime,
-    #[cfg(any(target_os = "macos", windows))]
-    pub created: SystemTime,
+    /// Not every file system has it.
+    pub created: Option<SystemTime>,
 }
 
 impl Dates {
@@ -47,22 +47,45 @@ impl Dates {
         Ok(Self {
             modified: meta.modified()?,
             accessed: meta.accessed()?,
-            #[cfg(any(target_os = "macos", windows))]
-            created: meta.created()?,
+            created: meta.created().ok(),
         })
     }
 
     /// Gives a file these dates. Some network drives refuse, round or overwrite them, which
-    /// is no reason to lose a finished photo, so this only returns whether they arrived.
-    pub fn give(&self, file: &Path) -> bool {
+    /// is no reason to lose a finished photo, so this only returns which ones did not arrive.
+    pub fn give(&self, file: &Path) -> Option<&'static str> {
         for wait in [0, 0, 250, 500] {
             std::thread::sleep(Duration::from_millis(wait));
-            if self.arrived(file) {
-                return true;
-            }
+            self.missing(file)?;
             let _ = self.set(file);
         }
-        self.arrived(file)
+        self.missing(file)
+    }
+
+    /// Whether only the original file itself can keep the creation date, because a new file
+    /// shows when it was made, whatever it is told. That is so everywhere on Linux and on some
+    /// network drives. `file` is new and was given these dates.
+    pub fn need_original(&self, file: &Path) -> bool {
+        let created = || fs::metadata(file).and_then(|m| m.created()).ok();
+        let fits = |t| !lost(t, self.created);
+        let first = created();
+        if fits(first) {
+            return false;
+        }
+        // Only a network drive can need the time.
+        let wait = if cfg!(target_os = "linux") { 10 } else { 250 };
+        std::thread::sleep(Duration::from_millis(wait));
+        // A server that stores no creation date shows another one, which moves with every
+        // change. The original would not keep it either. Setting the same date again would
+        // not count as a change.
+        let other = Self {
+            modified: self.modified + Duration::from_secs(60),
+            ..*self
+        };
+        let _ = other.set(file);
+        let _ = self.set(file);
+        let second = created();
+        !fits(second) && first == second
     }
 
     pub fn set(&self, file: &Path) -> Result<()> {
@@ -70,28 +93,35 @@ impl Dates {
         let mut times = FileTimes::new()
             .set_modified(self.modified)
             .set_accessed(self.accessed);
-        #[cfg(target_os = "macos")]
-        {
+        #[cfg(any(target_os = "macos", windows))]
+        if let Some(created) = self.created {
+            #[cfg(target_os = "macos")]
             use std::os::darwin::fs::FileTimesExt;
-            times = times.set_created(self.created);
-        }
-        #[cfg(windows)]
-        {
+            #[cfg(windows)]
             use std::os::windows::fs::FileTimesExt;
-            times = times.set_created(self.created);
+            times = times.set_created(created);
         }
         open(file)?.set_times(times).context("set file dates")
     }
 
-    fn arrived(&self, file: &Path) -> bool {
-        let Ok(now) = fs::metadata(file) else {
-            return false;
-        };
-        let modified = now.modified().is_ok_and(|t| close(t, self.modified));
-        #[cfg(any(target_os = "macos", windows))]
-        let modified = modified && now.created().is_ok_and(|t| close(t, self.created));
-        modified
+    fn missing(&self, file: &Path) -> Option<&'static str> {
+        let now = fs::metadata(file).ok();
+        let modified = now.as_ref().and_then(|m| m.modified().ok());
+        let created = now.and_then(|m| m.created().ok());
+        match (
+            lost(created, self.created),
+            lost(modified, Some(self.modified)),
+        ) {
+            (true, true) => Some("creation and modification dates"),
+            (true, false) => Some("creation date"),
+            (false, true) => Some("modification date"),
+            (false, false) => None,
+        }
     }
+}
+
+fn lost(now: Option<SystemTime>, before: Option<SystemTime>) -> bool {
+    before.is_some_and(|before| !now.is_some_and(|now| close(now, before)))
 }
 
 fn close(a: SystemTime, b: SystemTime) -> bool {

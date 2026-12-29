@@ -27,8 +27,8 @@ export type Photo = {
   fixed: boolean;
   error: string | null;
 };
-/** `rest` is the number of photos left to read after a stop. */
-export type Reading = { photos: Photo[]; rest: number };
+/** `rest` is the number of photos left to read after a stop, `interrupted` names files that a cut-off save may have damaged. */
+export type Reading = { photos: Photo[]; rest: number; interrupted: string[] };
 export type Aim = { degrees: number; view: LatLon; metres: number };
 /** What is null stays as it is in the photo. `remove` takes the old location out first, `all` with the names of places.
     `texts` holds new values of editable fields; an empty list removes the field. */

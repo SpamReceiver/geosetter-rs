@@ -188,6 +188,8 @@
       past = [];
       aiming = false;
       if (!photos.length && !rest) message = 'No photos in this folder.';
+      const cut = found.interrupted;
+      if (cut.length) message = `An earlier save was cut off: ${cut.join(', ')}. If the photo is damaged, replace it with the file ending in _saved. Otherwise delete that file.`;
       // Wait for the list to reach the map before fitting it.
       requestAnimationFrame(() => map.fit());
     });
@@ -207,7 +209,7 @@
     message = '';
     try {
       await work();
-      if (rest) message = `Stopped after ${photos.length} of ${photos.length + rest} photos.`;
+      if (rest) message = `Stopped after ${photos.length} of ${photos.length + rest} photos. ${message}`.trim();
     } catch (e) {
       message = String(e);
     } finally {

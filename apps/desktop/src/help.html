@@ -228,6 +228,7 @@
   <h3>How your photos are protected</h3>
   <ul>
     <li>The app changes a copy, checks it and only then puts it in place of the photo. If anything goes wrong, the photo stays as it was.</li>
+    <li>Linux and some network drives cannot give a new file the creation date of the old one. Only there, the app writes into the photo itself, so that the date stays. Before that, it puts the complete new photo next to it, with <code>_saved</code> added to its name, and deletes that file when it is done.</li>
     <li>The first original stays in the folder with <code>_original</code> added to its name. To go back to it, delete the changed file and remove <code>_original</code> from the name.</li>
   </ul>
 </section>
@@ -249,7 +250,9 @@
     <dt>The map stays empty</dt><dd>Check the internet connection, then try another <a href="#style">map style</a>. For an own map, check the address and the key. Some servers refuse requests from apps.</dd>
     <dt>The search does not work</dt><dd>Check the internet connection. If the service refuses searches, wait a while or set another one. See <a href="#search">Search the map</a>.</dd>
     <dt>Some photos were not saved</dt><dd>The message at the bottom names each photo and the reason. These photos were not changed. Your changes to them are kept, so you can save again. If another program has a photo open, saving waits up to 10 seconds. If the photo is still in use then, close it there and save again.</dd>
-    <dt>A note after saving</dt><dd>The photo is saved, but the drive did not keep something about the file. Some network drives do that. If the file date was lost, your computer may show today as the day the file was changed. When the photo was taken is stored in the photo itself and stays as it was. If the note says that other people may now be able to open the file, check its permissions.</dd>
+    <dt>An earlier save was cut off</dt><dd>The computer or the connection to a network drive failed while a photo was being saved. Open the photo. If it is damaged, delete it and remove <code>_saved</code> from the name of the file next to it. If it is fine, delete the file ending in <code>_saved</code>. After that you can save the photo again.</dd>
+    <dt>A note after saving</dt><dd>The photo is saved, but the drive did not keep something about the file. Some network drives do that. If the creation date or the modification date was lost, your computer may show today for it. When the photo was taken is stored in the photo itself and stays as it was. If the note says that other people may now be able to open the file, check its permissions.</dd>
+    <dt>Cloud drives</dt><dd>Programs such as RaiDrive show a server as a drive and upload changed files in the background. The app cannot see whether an upload works. After saving, wait until that program has uploaded everything before you disconnect the drive or shut down. If the modification date is lost with RaiDrive, turn on its option Maintain “Date modified” in the advanced options of the drive.</dd>
     <dt>Cannot keep who can open the file</dt><dd>Only some people may open this photo, and the drive would open the new file to more of them. That is why it was not saved. Copy the photo to a disk of your computer and change it there.</dd>
     <dt>A track places no photos</dt><dd>Check the camera time zone first, then the camera clock. The lines below the timeline show the times of the track and of the photos.</dd>
     <dt>A photo shows “No preview”</dt><dd>The file contains no picture that the app can show. You can still place it.</dd>
