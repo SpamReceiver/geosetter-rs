@@ -170,6 +170,7 @@ Any error or ExifTool warning stops the write and leaves the photo as it was. On
 
 - Creation date: kept on Windows and macOS. Linux has no way to set it, so there the photo gets a new one; the `_original` file keeps the old one.
 - Some network drives cannot give a new file an old creation date. Only there, on Windows and macOS, the app writes the checked content into the original file instead of swapping the copy in. The photo keeps its creation date, and the `_original` file gets a new one. If such a save is cut off, for example by a power cut, the photo can be damaged. The complete new photo is then next to it as `<name>_saved`, and the app says so when the folder is opened and does not save that photo again until the `_saved` file is gone.
+- A few network drives store no creation date and show one that changes with every write. Nothing can keep that, so the app swaps the copy in as usual and names the loss.
 - The modification date is kept too, to within 2 seconds. Backup tools that compare only dates and not sizes may miss the change.
 - Some network drives refuse to keep dates, the owner, the mark "hidden" or extended attributes. The photo is then saved anyway, and the app names what was lost.
 - The save stops, and the photo stays as it was, if the drive cannot keep who may open the file and more people than before could open the new one. It also stops if the photo is write-protected on Windows.

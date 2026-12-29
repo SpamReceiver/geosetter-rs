@@ -451,10 +451,10 @@ fn replace_dated(
     if patiently("read original again", || fs::read(path))? != old.content {
         bail!("file was changed by another program; nothing written");
     }
-    let mut lost = if old.dates.created_fits(&tmp.0) {
-        install(tmp, path, &old)?
-    } else {
+    let mut lost = if old.dates.need_original(&tmp.0) {
         overwrite(tmp, path, &old, &after)?
+    } else {
+        install(tmp, path, &old)?
     };
     match patiently("read again", || fs::read(path)) {
         Ok(now) if now == after => {}
@@ -632,24 +632,31 @@ mod tests {
             dates.set(&f).unwrap();
             std::thread::sleep(Duration::from_secs(12)); // Windows remembers dates for 10 seconds
             let before = fs::metadata(&f).unwrap();
+            let dates = Dates::of(&before).unwrap();
+            // Without a stored creation date, servers show one that moves with every change.
+            dates.set(&f).unwrap();
+            std::thread::sleep(Duration::from_secs(12));
+            let stored = fs::metadata(&f).unwrap().created().unwrap() == dates.created;
             let probe = f.with_file_name("probe.jpg");
             fs::write(&probe, "new").unwrap();
-            let dates = Dates::of(&before).unwrap();
             let _ = dates.set(&probe);
-            eprintln!(
-                "{test}: a new file takes it: {}",
-                dates.created_fits(&probe)
-            );
+            let original = dates.need_original(&probe);
+            eprintln!("{test}: date stored: {stored}, original needed: {original}");
             fs::remove_file(&probe).unwrap();
             let lost = replace(&f, |copy| Ok(fs::write(copy, "new")?)).unwrap();
             std::thread::sleep(Duration::from_secs(12));
             let after = fs::metadata(&f).unwrap();
             eprintln!("{test}: {before:?} {after:?}");
+            assert_eq!(files(&f), ["a.jpg", "a.jpg_original"]);
+            if !stored {
+                assert!(!original);
+                assert_eq!(lost, ["the drive did not keep the file date"]);
+                continue;
+            }
             assert_eq!(lost, [""; 0]);
             let created = [&before, &after].map(|m| m.created().unwrap());
             let gap = created[1].duration_since(created[0]);
             assert!(gap.unwrap_or_else(|e| e.duration()) <= Duration::from_secs(2));
-            assert_eq!(files(&f), ["a.jpg", "a.jpg_original"]);
         }
     }
 

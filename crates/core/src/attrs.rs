@@ -65,26 +65,29 @@ impl Dates {
         self.arrived(file)
     }
 
-    /// Whether a new file can take the creation date. Some network drives show when the file
-    /// itself was made, whatever they are told. Linux cannot set it at all, so there it is
-    /// not asked for.
-    pub fn created_fits(&self, file: &Path) -> bool {
+    /// Whether only the original file itself can keep the creation date, because a new file on
+    /// this drive shows when it was made, whatever it is told. `file` is new and was given
+    /// these dates. Linux cannot set the date at all, so there it is not asked for.
+    pub fn need_original(&self, file: &Path) -> bool {
         #[cfg(any(target_os = "macos", windows))]
         {
-            let fits = || {
-                let now = fs::metadata(file).and_then(|m| m.created());
-                now.is_ok_and(|t| close(t, self.created))
-            };
-            if !fits() {
-                std::thread::sleep(Duration::from_millis(250));
-                let _ = self.set(file);
+            let created = || fs::metadata(file).and_then(|m| m.created()).ok();
+            let fits = |t: Option<SystemTime>| t.is_some_and(|t| close(t, self.created));
+            let first = created();
+            if fits(first) {
+                return false;
             }
-            fits()
+            std::thread::sleep(Duration::from_millis(250));
+            let _ = self.set(file);
+            let second = created();
+            // A server that stores no creation date shows another one, which moves with every
+            // change. The original would not keep it either.
+            !fits(second) && first == second
         }
         #[cfg(not(any(target_os = "macos", windows)))]
         {
             let _ = file;
-            true
+            false
         }
     }
 
