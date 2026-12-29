@@ -834,6 +834,28 @@ mod tests {
         let mut file = OpenOptions::new().read(true).write(true).open(&f).unwrap();
         let dav = on_webdav(&file);
         eprintln!("on WebDAV: {dav}");
+        {
+            use std::os::windows::io::AsRawHandle;
+            use windows_sys::Win32::Storage::FileSystem::GetFinalPathNameByHandleW;
+            for kind in [0, 2] {
+                let mut name = [0u16; 600];
+                let n = unsafe {
+                    GetFinalPathNameByHandleW(
+                        file.as_raw_handle().cast(),
+                        name.as_mut_ptr(),
+                        600,
+                        kind,
+                    )
+                };
+                eprintln!(
+                    "DIAG path {kind}: {}",
+                    String::from_utf16_lossy(&name[..n.min(600) as usize])
+                );
+            }
+            eprintln!("DIAG clean upload: {:?}", upload(&file));
+            io::Write::write_all(&mut file, b"x").unwrap();
+            eprintln!("DIAG upload: {:?}", upload(&file));
+        }
         assert_eq!(dav, std::env::var_os("GEOSETTER_TEST_WEBDAV").is_some());
         fill(&mut file, b"new").unwrap();
     }

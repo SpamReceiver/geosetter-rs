@@ -3,7 +3,7 @@ name: Network drives
 # Saves photos on file servers that refuse or change some of what a local disk keeps.
 on:
   pull_request:
-    paths: [crates/core/**, Cargo.lock, .github/workflows/network-drives.yml, .github/webdav.ps1]
+    paths: [crates/core/**, Cargo.lock, .github/workflows/network-drives.yml]
   workflow_dispatch:
 
 permissions:
@@ -92,30 +92,27 @@ jobs:
   # WebDAV. Only the desktop editions of Windows bring the client for it.
   webdav:
     runs-on: windows-11-arm
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: rustup toolchain install stable --profile minimal; rustup default stable
-      - name: Show what happens to dates
+      - name: Test on a WebDAV server
         shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           cargo test -p geosetter-core --lib --locked --no-run
+          python -m pip install -q wsgidav==4.4.1 cheroot==11.1.2
+          mkdir C:\dav | Out-Null
+          @{ host = '127.0.0.1'; port = 8081; provider_mapping = @{ '/' = 'C:/dav' }
+             simple_dc = @{ user_mapping = @{ '*' = $true } }
+             hotfixes = @{ emulate_win32_lastmod = $true }; property_manager = $true; lock_storage = $true
+          } | ConvertTo-Json -Depth 5 | Set-Content dav.json
+          Start-Process wsgidav "-c dav.json" -NoNewWindow -RedirectStandardOutput dav.txt -RedirectStandardError dav2.txt
+          for ($i = 0; -not (Test-NetConnection 127.0.0.1 -Port 8081 -InformationLevel Quiet) -and $i -lt 30; $i++) { Start-Sleep 1 }
           Start-Service WebClient
-          python -m pip install -q wsgidav==4.4.1 cheroot
-          gh release download -R rclone/rclone -p "rclone-v*-windows-arm64.zip" -O rclone.zip
-          Expand-Archive rclone.zip C:\rclone
-          $rclone = (Get-ChildItem C:\rclone -Recurse -Filter rclone.exe).FullName
-          mkdir C:\dav1, C:\dav2 | Out-Null
-          @{ host = '127.0.0.1'; port = 8081; provider_mapping = @{ '/' = 'C:/dav1' }; simple_dc = @{ user_mapping = @{ '*' = $true } }; verbose = 3
-             hotfixes = @{ emulate_win32_lastmod = $true }; property_manager = $true; lock_storage = $true } | ConvertTo-Json -Depth 5 | Set-Content dav.json
-          Start-Process wsgidav "-c dav.json" -NoNewWindow -RedirectStandardOutput one.txt -RedirectStandardError one2.txt
-          Start-Process $rclone "serve webdav C:\dav2 --addr 127.0.0.1:8082 -vv" -NoNewWindow -RedirectStandardError two.txt
-          Start-Sleep 8
-          .github/webdav.ps1 WsgiDAV 8081 C:\dav1
-          .github/webdav.ps1 rclone 8082 C:\dav2
-          Get-Content one.txt, one2.txt | Select-Object -Last 150
-          exit 0
+          net use N: http://127.0.0.1:8081/ /persistent:no
+          New-Item -ItemType Directory N:\tmp
+          $env:TMP = $env:TEMP = "N:\tmp"
+          $env:GEOSETTER_TEST_WEBDAV = 1
+          cargo test -p geosetter-core --lib --locked --no-fail-fast -- --nocapture
