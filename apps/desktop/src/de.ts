@@ -52,7 +52,6 @@ export const de = {
   'Explains what you are doing now (F1)': 'Erklärt, was Sie gerade tun (F1)',
 
   // Buttons above the map
-  'Map and photos': 'Karte und Fotos',
   'Marker and photo location': 'Marker und Fotostandort',
   'Assign to 1 photo': '1 Foto zuweisen',
   'Assign to {0} photos': '{0} Fotos zuweisen',
@@ -78,7 +77,10 @@ export const de = {
   'Zoom to all: show all placed photos on the map': 'Alle zeigen: zeigt alle Fotos mit Position auf der Karte',
   'Zoom to selection': 'Auswahl zeigen',
   'Zoom to selection: show the selected photos on the map': 'Auswahl zeigen: zeigt die ausgewählten Fotos auf der Karte',
-  'Show or hide': 'Ein- oder ausblenden',
+  View: 'Ansicht',
+  'Show or hide parts of the window, and choose the language': 'Teile des Fensters ein- oder ausblenden und die Sprache wählen',
+  'Tracks and times': 'Tracks und Zeiten',
+  'Place photos by their capture time, or correct the times': 'Fotos nach ihrer Aufnahmezeit platzieren oder die Zeiten korrigieren',
   Marker: 'Marker',
   'Marker: show or hide the red marker': 'Marker: blendet den roten Marker ein oder aus',
   'Photo positions': 'Fotopositionen',
