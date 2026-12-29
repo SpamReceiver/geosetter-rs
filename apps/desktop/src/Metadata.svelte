@@ -1,9 +1,11 @@
 <script lang="ts">
-  import { metadata } from './api';
+  import { tick } from 'svelte';
+  import { correctTimes, metadata } from './api';
   import type { Edit, Shown } from './Areas.svelte';
   import { available, parse, value, type Tags } from './fields';
   import { formatDirection } from './geo';
   import { defaults, layout } from './layout.svelte';
+  import Zone from './Zone.svelte';
   import { named, said, t } from './i18n.svelte';
 
   type Props = { photo: Shown; saves: number; choosing: boolean; onedit: (path: string, id: string, edit: Edit) => void };
@@ -16,24 +18,27 @@
   let dialog = $state<HTMLDialogElement>();
   let editing = $state(''); // the id of the field
   let draft = $state('');
+  let date = $state(''); // the capture time is edited in two parts
+  let time = $state('');
   let problem = $state('');
 
   let path = $derived(photo.path);
+  let offset = $derived(photo.offset?.replace('Z', '+00:00') ?? '');
   let fields = $derived(available(tags, layout.fields));
   let rows = $derived(
     fields.filter((f) => layout.fields.includes(f.id)).map((f) => {
       const edited = f.edit && photo.texts[f.edit];
-      return { ...f, value: edited ? edited.now || null : (own(f.id) ?? value(f, tags)), changed: !!edited || (f.id === '@offset' && !!photo.texts.offset) };
+      return { ...f, value: own(f.id) ?? (edited ? edited.now || null : value(f, tags)), changed: !!edited };
     }),
   );
   let found = $derived(
-    fields.filter((f) => `${named(f.label)} ${f.id}`.toLowerCase().includes(search.trim().toLowerCase())),
+    fields.filter((f) => `${named(f.label)} ${f.id} ${f.tags?.join(' ') ?? ''}`.toLowerCase().includes(search.trim().toLowerCase())),
   );
 
   function own(id: string) {
     if (id === '@name') return photo.name;
     if (id === '@taken') return photo.taken;
-    if (id === '@offset') return photo.offset && `UTC${photo.offset.replace('Z', '+00:00')}`;
+    if (id === '@offset') return offset && `UTC${offset}`;
     if (id === '@position') return photo.at && photo.at.map((n) => n.toFixed(5)).join(', ');
     if (id === '@altitude') return photo.ele === null ? null : `${Math.round(photo.ele)} m`;
     if (id === '@direction') return photo.direction === null ? null : formatDirection(photo.direction, photo.magnetic);
@@ -71,21 +76,28 @@
 
   type Row = (typeof rows)[number];
 
-  // A text can only be edited once it is read.
-  const editable = (f: Row) => !!f.edit && !photo.error && (f.id === '@taken' || !note);
+  // A text can only be edited once it is read, and a time zone needs a time that it belongs to.
+  const editable = (f: Row) => !!f.edit && !photo.error && (f.id === '@offset' ? !!photo.taken : f.id === '@taken' || !note);
 
   function edit(f: Row) {
     if (!editable(f) || editing === f.id) return;
-    draft = f.value ?? '';
+    draft = f.edit === 'offset' ? offset : (f.value ?? '');
+    [date, time = ''] = (photo.taken ?? '').replace(/^(\d+):(\d+):/, '$1-$2-').split(' ');
     problem = '';
     editing = f.id;
   }
 
   function finish(f: Row) {
     if (editing !== f.id) return; // cancelled, or the field is gone
-    const typed = parse(f.edit, draft);
+    if (f.edit === 'offset') return void setZone(f);
+    const text = f.edit === 'taken' ? `${date} ${time}`.trim() : draft;
+    if (!text && !f.value) {
+      editing = '';
+      return;
+    }
+    const typed = parse(f.edit, text);
     if (!typed) {
-      problem = t('Enter date and time like 2026:05:31 14:30:00.');
+      problem = t('Enter a date and time.');
       return;
     }
     editing = '';
@@ -94,8 +106,34 @@
     onedit(path, f.edit!, { label: f.label, was, now: typed.shown, values: typed.values });
   }
 
+  /** Saves the UTC offset that a chosen place had when the photo was taken. */
+  async function setZone(f: Row) {
+    const [wanted, zone] = [path, draft];
+    if (zone === offset) {
+      editing = '';
+      return;
+    }
+    try {
+      const [found] = await correctTimes([{ path, taken: photo.taken, zone }], 0, zone);
+      if (path !== wanted || editing !== f.id) return;
+      const now = found?.[1];
+      if (!now) throw t('Enter a date and time.');
+      editing = '';
+      if (now !== offset) onedit(path, 'offset', { label: f.label, was: photo.offset ?? '', now, values: [now] });
+    } catch (e) {
+      if (path === wanted) problem = said(e);
+    }
+  }
+
+  /** Ends editing when the focus moves on, but not when a picker or another window takes it. */
+  function left(e: FocusEvent & { currentTarget: HTMLElement }, f: Row) {
+    const box = e.currentTarget;
+    if (!box.contains(e.relatedTarget as Node | null) && !box.contains(document.activeElement)) finish(f);
+  }
+
   function key(e: KeyboardEvent, f: Row) {
     if (e.isComposing) return;
+    if (e.key === 'Enter' && f.edit === 'offset') return; // chooses in the open list
     if (e.key === 'Escape') editing = '';
     else if (e.key === 'Enter' && !(e.shiftKey && f.edit === 'description')) finish(f);
     else return;
@@ -106,6 +144,16 @@
   function start(input: HTMLInputElement | HTMLTextAreaElement) {
     input.focus();
     input.select();
+  }
+
+  async function drop(select: HTMLSelectElement) {
+    select.focus();
+    await tick(); // the current value is selected only then
+    try {
+      select.showPicker();
+    } catch {
+      // The list then opens with a click.
+    }
   }
 
   $effect(() => {
@@ -121,11 +169,18 @@
   {#each rows as f (f.id)}
     <dt>{named(f.label)}</dt>
     {#if editing === f.id}
-      <dd>
-        {#if f.edit === 'description'}
-          <textarea rows="4" aria-label={named(f.label)} bind:value={draft} onkeydown={(e) => key(e, f)} onblur={() => finish(f)} {@attach start}></textarea>
+      <dd onfocusout={(e) => left(e, f)}>
+        {#if f.edit === 'taken'}
+          <div class="when">
+            <input class="edit" type="date" max="9999-12-31" aria-label={t('Date')} aria-invalid={!!problem} bind:value={date} onkeydown={(e) => key(e, f)} {@attach start} />
+            <input class="edit" type="time" step="1" aria-label={t('Time')} aria-invalid={!!problem} bind:value={time} onkeydown={(e) => key(e, f)} />
+          </div>
+        {:else if f.edit === 'offset'}
+          <Zone bind:value={draft} aria-label={named(f.label)} onkeydown={(e) => key(e, f)} onchange={() => finish(f)} {@attach (select: HTMLSelectElement) => void drop(select)} />
+        {:else if f.edit === 'description'}
+          <textarea rows="4" aria-label={named(f.label)} bind:value={draft} onkeydown={(e) => key(e, f)} {@attach start}></textarea>
         {:else}
-          <input class="edit" aria-label={named(f.label)} aria-invalid={!!problem} bind:value={draft} onkeydown={(e) => key(e, f)} onblur={() => finish(f)} {@attach start} />
+          <input class="edit" aria-label={named(f.label)} aria-invalid={!!problem} bind:value={draft} onkeydown={(e) => key(e, f)} {@attach start} />
         {/if}
         {#if problem}<span class="problem" role="alert">{problem}</span>
         {:else if f.edit === 'keywords'}<span class="tip">{t('Separate keywords with commas.')}</span>
@@ -185,6 +240,8 @@
   svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
   label svg { margin-left: 6px; vertical-align: -2px; color: var(--muted); }
   .edit, textarea { box-sizing: border-box; width: 100%; padding: 3px 6px; border: 1px solid var(--muted); border-radius: 4px; background: var(--panel); color: inherit; font: inherit; font-weight: 400; }
+  .when { display: flex; flex-wrap: wrap; gap: 4px; }
+  .when input { flex: 1 1 130px; min-width: 0; }
   textarea { display: block; resize: vertical; }
   .tip, .problem { display: block; font-size: 13px; font-weight: 400; color: var(--muted); }
   .problem { padding: 2px 6px; border-radius: 3px; background: var(--warn); color: var(--warnink); }

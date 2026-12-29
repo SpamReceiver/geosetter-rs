@@ -272,7 +272,7 @@
     <li>You can save changes while the window is open.</li>
   </ul>
   <h3>Edit metadata</h3>
-  <p>You can edit <b>Taken</b>, <b>Title</b>, <b>Description</b>, <b>Keywords</b>, <b>Artist</b>, <b>Copyright</b>, <b>City</b>, <b>Region</b>, <b>Country</b> and <b>Country code</b>. If one is missing, tick it under <b>Fields</b>.</p>
+  <p>You can edit <b>Taken</b>, <b>Time zone</b>, <b>Title</b>, <b>Description</b>, <b>Keywords</b>, <b>Artist</b>, <b>Copyright</b>, <b>City</b>, <b>Region</b>, <b>Country</b> and <b>Country code</b>. If one is missing, tick it under <b>Fields</b>.</p>
   <ol>
     <li>Double-click the text, or click the pencil next to it.</li>
     <li>Type the new text. Press <kbd>Enter</kbd> or click elsewhere to keep it, or <kbd>Esc</kbd> to drop it. An empty text removes the field.</li>
@@ -281,7 +281,9 @@
   <ul>
     <li>An edit changes only the photo shown, even if several are selected.</li>
     <li>Separate keywords with commas, or with semicolons if a keyword contains a comma. Separate several artists with semicolons. In a description, <kbd>Shift</kbd>+<kbd>Enter</kbd> starts a new line.</li>
-    <li><b>Taken</b> is the local time where the photo was taken, like <code>2026:05:31 14:30:00</code>. It cannot be removed. The time zone in the photo stays. To correct many photos at once, or the time zone, see <a href="#times">Correct the capture times</a>. <a href="#track">Matching to a track</a> uses the new time at once, but a position that you already set does not move.</li>
+    <li><b>Taken</b> is the local time where the photo was taken. Type date and time, or click into the fields to pick them, where your system offers that. It cannot be removed, and the time zone in the photo stays. To correct many photos at once, see <a href="#times">Correct the capture times</a>. <a href="#track">Matching to a track</a> uses the new time at once, but a position that you already set does not move.</li>
+    <li>Choose the <b>Time zone</b> from the list: a fixed difference from UTC, or a place, whose summer time counts by the date of the photo. The time itself stays. A photo without a capture time cannot have a time zone.</li>
+    <li><b>Region</b> is what other programs call State or Province-State, and <b>Country code</b> is their Country-Primary Location Code. Both copies change together. Two letters such as DE are enough; the copy that needs three gets DEU.</li>
     <li>Other copies of the text in the photo change along. Keyword hierarchies of other programs do not.</li>
     <li>For RAW photos the text goes to the XMP file next to them. A text that is stored in the RAW file itself can be replaced, but not removed.</li>
   </ul>
