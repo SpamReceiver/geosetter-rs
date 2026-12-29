@@ -3,7 +3,7 @@ name: Network drives
 # Saves photos on file servers that refuse or change some of what a local disk keeps.
 on:
   pull_request:
-    paths: [crates/core/**, Cargo.lock, .github/workflows/network-drives.yml]
+    paths: [crates/core/**, Cargo.lock, .github/workflows/network-drives.yml, .github/webdav.ps1]
   workflow_dispatch:
 
 permissions:
@@ -88,3 +88,30 @@ jobs:
           New-Item -ItemType Directory N:\tmp
           $env:TMP = $env:TEMP = "N:\tmp"
           cargo test -p geosetter-core --locked --no-fail-fast -- --nocapture
+
+  # WebDAV. Only the desktop editions of Windows bring the client for it.
+  webdav:
+    runs-on: windows-11-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Show what happens to dates
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          Start-Service WebClient; Get-Service WebClient
+          python -m pip install -q wsgidav==4.4.1 cheroot
+          gh release download -R rclone/rclone -p "rclone-v*-windows-arm64.zip" -O rclone.zip
+          Expand-Archive rclone.zip C:\rclone
+          $rclone = (Get-ChildItem C:\rclone -Recurse -Filter rclone.exe).FullName
+          mkdir C:\dav1, C:\dav2 | Out-Null
+          Start-Process python "-m wsgidav --host 127.0.0.1 --port 8081 --root C:\dav1 --auth anonymous -vvv" -NoNewWindow -RedirectStandardOutput one.txt -RedirectStandardError one2.txt
+          Start-Process $rclone "serve webdav C:\dav2 --addr 127.0.0.1:8082 -vv" -NoNewWindow -RedirectStandardError two.txt
+          Start-Sleep 8
+          .github/webdav.ps1 WsgiDAV 8081 C:\dav1
+          .github/webdav.ps1 rclone 8082 C:\dav2
+          Get-Content one.txt, one2.txt, two.txt | Select-Object -Last 400
+          exit 0
