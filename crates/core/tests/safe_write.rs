@@ -518,6 +518,71 @@ fn edits_raw_files_in_the_sidecar() {
     assert_eq!(fs::read(&raw).unwrap(), original);
 }
 
+const COMPASS: [&str; 3] = [
+    "-GPSImgDirection=200",
+    "-GPSImgDirectionRef=M",
+    "-GPSDestBearing=200",
+];
+
+#[test]
+fn removes_the_direction_and_nothing_else() {
+    let f = photo("remove direction");
+    exiftool(&EVERYWHERE, &f);
+    let d = Direction {
+        degrees: 45.0,
+        view: (-33.5, -70.0),
+        metres: 100.0,
+    };
+    let none = Texts::new();
+    exif::write("exiftool", &f, None, Some(&P), Some(&d), None, &none).unwrap();
+    let before = exif::read_info("exiftool", &f).unwrap();
+    remove(&f, Remove::Direction);
+    let after = exif::read_info("exiftool", &f).unwrap();
+    assert_eq!((after.direction, after.view), (None, None));
+    assert_eq!((after.position, after.ele), (before.position, before.ele));
+    assert_eq!(after.places, before.places);
+    let tags = exif::metadata("exiftool", &f).unwrap();
+    let left = |t: &&String| t.starts_with("GPSImgDirection") || t.starts_with("GPSDest");
+    assert_eq!(tags.keys().find(left), None);
+    // Nothing is left to remove, so nothing is written.
+    let saved = fs::read(&f).unwrap();
+    remove(&f, Remove::Direction);
+    assert_eq!(fs::read(&f).unwrap(), saved);
+}
+
+#[test]
+fn removes_a_direction_that_is_all_there_is() {
+    let f = photo("only direction");
+    exiftool(&["-all="], &f);
+    exiftool(&COMPASS, &f);
+    remove(&f, Remove::Direction);
+    assert!(!exif::read_info("exiftool", &f).unwrap().removable);
+}
+
+#[test]
+fn raw_files_keep_their_own_direction() {
+    let jpg = photo("raw direction");
+    exiftool(&COMPASS, &jpg);
+    let raw = jpg.with_extension("nef");
+    fs::rename(&jpg, &raw).unwrap();
+    let d = Direction {
+        degrees: 45.0,
+        view: (-33.5, -70.0),
+        metres: 100.0,
+    };
+    let none = Texts::new();
+    exif::write("exiftool", &raw, None, Some(&P), Some(&d), None, &none).unwrap();
+    let info = exif::read_info("exiftool", &raw).unwrap();
+    assert_eq!(
+        (info.direction, info.fixed_direction),
+        (Some(45.0), Some(200.0))
+    );
+    remove(&raw, Remove::Direction);
+    let info = exif::read_info("exiftool", &raw).unwrap();
+    assert_eq!((info.direction, info.magnetic), (Some(200.0), true));
+    assert_eq!((info.position, info.view), (Some((P.lat, P.lon)), None));
+}
+
 #[test]
 fn writes_place_names() {
     let f = photo("place names");

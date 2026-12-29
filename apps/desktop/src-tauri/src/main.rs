@@ -89,6 +89,7 @@ struct Photo {
     ele: Option<f64>,
     direction: Option<f64>,
     magnetic: bool,
+    fixed_direction: Option<f64>,
     view: Option<(f64, f64)>,
     fov: Option<f64>,
     places: Vec<String>,
@@ -112,7 +113,7 @@ struct Reading {
 #[derive(Deserialize)]
 struct Change {
     path: PathBuf,
-    /// Removes the old location before anything new is written.
+    /// Removes the old location or direction before anything new is written.
     remove: Option<Level>,
     position: Option<(f64, f64)>,
     ele: Option<f64>,
@@ -125,6 +126,7 @@ struct Change {
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum Level {
+    Direction,
     Gps,
     /// Also the names of places.
     All,
@@ -133,6 +135,7 @@ enum Level {
 impl From<Level> for Remove {
     fn from(level: Level) -> Self {
         match level {
+            Level::Direction => Self::Direction,
             Level::Gps => Self::Gps,
             Level::All => Self::GpsAndPlaces,
         }
@@ -178,7 +181,7 @@ struct Saved {
     error: Option<String>,
     /// Saved, but the drive did not keep this.
     lost: Vec<String>,
-    /// The photo as it is now, if a location was removed or names of places were written.
+    /// The photo as it is now, if a location or direction was removed or names of places were written.
     photo: Option<Photo>,
     /// Names of the files that still hold the location which was removed.
     left: Vec<String>,
@@ -223,6 +226,7 @@ fn read(path: PathBuf) -> Photo {
             ele: i.ele,
             direction: i.direction,
             magnetic: i.magnetic,
+            fixed_direction: i.fixed_direction,
             view: i.view,
             fov: i.fov,
             places: i.places,
@@ -240,6 +244,7 @@ fn read(path: PathBuf) -> Photo {
             ele: None,
             direction: None,
             magnetic: false,
+            fixed_direction: None,
             view: None,
             fov: None,
             places: Vec::new(),
@@ -480,6 +485,10 @@ fn save_one(change: &Change) -> Result<Saved, String> {
         }
         return Ok(saved);
     };
+    saved.photo = Some(read(change.path.clone()));
+    if matches!(level, Level::Direction) {
+        return Ok(saved);
+    }
     // What was assigned after the removal is not what was removed.
     let own =
         |file: &Path| (change.position.is_some() || named) && exif::written_to(&change.path, file);
@@ -489,7 +498,6 @@ fn save_one(change: &Change) -> Result<Saved, String> {
         .filter(|file| !own(file))
         .filter_map(|file| Some(file.file_name()?.to_string_lossy().into_owned()))
         .collect();
-    saved.photo = Some(read(change.path.clone()));
     Ok(saved)
 }
 

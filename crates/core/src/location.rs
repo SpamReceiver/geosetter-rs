@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 /// How much of the location to remove.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Remove {
+    /// Only where the camera pointed: direction, view point, and bearing and distance to it.
+    Direction,
     /// Position, altitude, direction and everything else about GPS.
     Gps,
     /// Also the names of places, such as city and country.
@@ -49,6 +51,9 @@ pub const NAMES: [(&str, &[&str]); 4] = [
 /// Structures, which ExifTool reads as one tag per field, such as `LocationShownCity`.
 const STRUCTURES: [&str; 2] = ["LocationCreated", "LocationShown"];
 
+/// How the names of the tags about the direction start.
+const DIRECTION: [&str; 2] = ["GPSImgDirection", "GPSDest"];
+
 /// What to ask ExifTool for to find any of the tags.
 pub fn tags() -> Vec<String> {
     let mut out = vec![
@@ -63,6 +68,15 @@ pub fn tags() -> Vec<String> {
 
 /// What removes the tags that ExifTool can remove.
 pub fn removal(level: Remove, sidecar: bool) -> Vec<String> {
+    if level == Remove::Direction {
+        let groups = if sidecar {
+            &["XMP"][..]
+        } else {
+            &["XMP", "GPS"]
+        };
+        let args = |g| DIRECTION.map(|t| format!("-{g}:{t}*="));
+        return groups.iter().flat_map(args).collect();
+    }
     let mut out = vec![
         "-XMP:*GPS*=".to_owned(),
         // Written by drones.
@@ -115,6 +129,9 @@ fn is_place(tag: &str) -> bool {
 /// Whether `removal` may touch this tag.
 pub fn covers(level: Remove, key: &str) -> bool {
     let tag = name(key);
+    if level == Remove::Direction {
+        return DIRECTION.iter().any(|d| tag.starts_with(d));
+    }
     is_gps(tag) || level == Remove::GpsAndPlaces && is_place(tag)
 }
 
@@ -215,6 +232,7 @@ mod tests {
         assert_eq!(found(Remove::Gps, tags), gps);
         let all = [gps[0], gps[1], "XMP-iptcExt:LocationShownCity"];
         assert_eq!(found(Remove::GpsAndPlaces, tags), all);
+        assert_eq!(found(Remove::Direction, tags), [""; 0]);
     }
 
     #[test]

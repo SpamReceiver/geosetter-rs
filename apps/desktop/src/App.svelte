@@ -19,6 +19,7 @@
   import MapPinCheckIcon from '@lucide/svelte/icons/map-pin-check';
   import MapPinOffIcon from '@lucide/svelte/icons/map-pin-off';
   import MaximizeIcon from '@lucide/svelte/icons/maximize';
+  import NavigationOffIcon from '@lucide/svelte/icons/navigation-off';
   import RadarIcon from '@lucide/svelte/icons/radar';
   import RouteIcon from '@lucide/svelte/icons/route';
   import SaveIcon from '@lucide/svelte/icons/save';
@@ -45,8 +46,8 @@
   import { choose as chooseLanguage, count, i18n, LANGUAGES, named, plural, said, t, type Text } from './i18n.svelte';
 
   // `remove` takes the old location out, `at` is a new position, `view` a new view point,
-  // `texts` the edited metadata fields.
-  type Pending = Record<string, { remove?: boolean; at?: LatLon; ele?: number | null; view?: LatLon; texts?: Record<string, Edit> }>;
+  // `undirect` takes only the old direction out, `texts` the edited metadata fields.
+  type Pending = Record<string, { remove?: boolean; undirect?: boolean; at?: LatLon; ele?: number | null; view?: LatLon; texts?: Record<string, Edit> }>;
 
   /** The names of places with their labels, the most precise first. */
   const NAMES: [keyof Names, Text][] = [['city', 'City'], ['state', 'Region'], ['country', 'Country'], ['countryCode', 'Country code']];
@@ -94,7 +95,9 @@
   let shown = $derived(
     photos.map((p) => {
       const change = pending[p.path];
-      const old = change?.remove ? { position: null, view: null, direction: null, ele: null } : p;
+      const old = change?.remove
+        ? { position: null, view: null, direction: null, ele: null }
+        : change?.undirect ? { ...p, view: null, direction: p.fixed_direction } : p;
       const at = change?.at ?? old.position;
       const view = change?.view ?? old.view;
       const ele = change?.ele ?? old.ele;
@@ -123,6 +126,7 @@
   let located = $derived(
     shown.filter((p) => selected.includes(p.path) && !p.error && (p.at || (!p.moved && (p.removable || p.fixed)))),
   );
+  let directed = $derived(shown.filter((p) => selected.includes(p.path) && !p.error && (p.direction !== null || p.view)));
   let removing = $derived(changes.filter((p) => pending[p.path].remove));
   let hint = $derived.by(() => {
     if (!aiming) return '';
@@ -133,14 +137,16 @@
   });
   let rows = $derived(
     changes.flatMap((p) => {
-      const { remove, at } = pending[p.path];
+      const { remove, undirect, at } = pending[p.path];
       const old = photos.find((o) => o.path === p.path)!;
       const out: { photo: string; field: string; now: string; then: string }[] = [];
       const add = (field: string, now: string, then: string) => out.push({ photo: p.name, field, now, then });
       const gone = p.fixed ? t('Stays in the RAW file') : t('Removed');
       if (at || (remove && old.position)) add(t('Position'), format(old.position), at ? format(at) : gone);
       if (remove && old.ele !== null && p.ele === null) add(t('Altitude'), `${Math.round(old.ele)} m`, gone);
-      if (p.turned || (remove && old.direction !== null)) {
+      if (undirect) {
+        add(t('Direction'), formatDirection(old.direction, old.magnetic), p.direction === null ? t('Removed') : formatDirection(p.direction, false));
+      } else if (p.turned || (remove && old.direction !== null)) {
         add(t('Direction'), formatDirection(old.direction, old.magnetic), p.turned ? formatDirection(p.direction, false) : gone);
       }
       if (remove && p.places.length) add(t('Place names'), p.places.join(', '), withPlaces ? gone : t('Kept'));
@@ -409,6 +415,26 @@
     pending = next;
   }
 
+  function removeDirection() {
+    aiming = false;
+    const next = { ...pending };
+    let changed = false;
+    for (const { path } of directed) {
+      const { view, undirect, ...others } = next[path] ?? {};
+      const old = photos.find((p) => p.path === path)!;
+      // A direction that is only in a RAW file cannot be removed.
+      const stored = !others.remove && (old.direction !== old.fixed_direction || (!!old.view && old.fixed_direction === null));
+      changed ||= !!view || (stored && !undirect);
+      next[path] = { ...others, ...(stored && { undirect: true }) };
+      if (!Object.keys(next[path]).length) delete next[path]; // only set, not saved
+    }
+    const stuck = directed.filter((p) => p.fixed_direction !== null).map((p) => p.name);
+    message = stuck.length ? t('The direction inside RAW files stays, because they are never written: {0}', stuck.join(', ')) : '';
+    if (!changed) return;
+    past = [...past, pending];
+    pending = next;
+  }
+
   /** Looks up the names of the places where the selected photos were taken. */
   async function addNames() {
     aiming = false;
@@ -453,7 +479,7 @@
 
   function setView(paths: string[], view: LatLon) {
     past = [...past, pending];
-    pending = { ...pending, ...Object.fromEntries(paths.map((path) => [path, { ...pending[path], view }])) };
+    pending = { ...pending, ...Object.fromEntries(paths.map((path) => [path, { ...pending[path], undirect: undefined, view }])) };
     message = '';
   }
 
@@ -640,7 +666,8 @@
       const results = await save(
         changes.map((p) => {
           const { at = null, ele = null } = pending[p.path];
-          const remove = pending[p.path].remove ? (withPlaces ? 'all' : 'gps') : null;
+          const { remove: all, undirect } = pending[p.path];
+          const remove = all ? (withPlaces ? 'all' : 'gps') : undirect ? 'direction' : null;
           const texts = Object.fromEntries(Object.entries(p.texts).map(([id, t]) => [id, t.values]));
           return { path: p.path, remove, position: at, ele, direction: p.turned, texts };
         }),
@@ -713,6 +740,10 @@
           aria-pressed={aiming} disabled={!placed.length} title={t('Set direction: click on the map what the selected photos show. Needs selected photos with a position.')}
           onclick={() => (aiming = !aiming)}
         ><CrosshairIcon size={16} /><span class="label">{t('Set direction')}</span></button>
+        <button
+          disabled={!directed.length} title={t('Remove direction: take only the direction out of the selected photos, not their position. Needs selected photos with a direction.')}
+          onclick={removeDirection}
+        ><NavigationOffIcon size={16} /><span class="label">{t('Remove direction')}</span></button>
     </div>
     <div class="buttons" role="group" aria-label={t('Quick zoom')}>
         <button
