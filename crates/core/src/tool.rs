@@ -250,25 +250,6 @@ mod tests {
         list.iter().map(|a| (*a).to_owned()).collect()
     }
 
-    /// Needs ExifTool on the PATH.
-    #[test]
-    fn answers_belong_to_their_commands() {
-        let photo = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/photo.jpg");
-        let mut worker = Worker::start("exiftool").unwrap();
-        let mut run = |list: &[&str]| worker.command(&args(list)).unwrap();
-        for _ in 0..2 {
-            let (out, messages, ok) = run(&["-s3", "-Model", photo]);
-            assert_eq!(String::from_utf8(out).unwrap().trim_end(), "Camera");
-            assert_eq!((messages.as_str(), ok), ("", true));
-            // Binary data ends without a line break.
-            let (out, _, ok) = run(&["-b", "-ThumbnailImage", photo]);
-            assert_eq!((out.len(), ok), (901, true));
-            // An error does not end the process or spill into the next command.
-            let (_, messages, ok) = run(&["-Model", "/no/such.jpg"]);
-            assert!(!ok && messages.contains("such.jpg"), "{messages}");
-        }
-    }
-
     #[test]
     fn says_what_cannot_start() {
         let e = run("no-such-tool", &[]).unwrap_err();
@@ -276,7 +257,7 @@ mod tests {
         assert!(run("exiftool", &args(&["-Title=a\n-execute"])).is_err());
     }
 
-    /// ExifTool must not outlive a program that crashed, so only the pipe is closed here.
+    /// Needs ExifTool on the PATH. It must not outlive a program that crashed, so only the pipe is closed here.
     #[cfg(unix)]
     #[test]
     fn ends_with_the_program() {

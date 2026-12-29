@@ -1,5 +1,5 @@
 //! These tests need ExifTool 12.58 or newer on the PATH.
-use geosetter_core::exif::{metadata, preview};
+use geosetter_core::exif::{embedded, metadata, preview};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -50,4 +50,21 @@ fn preview_is_the_photo_or_an_embedded_jpeg() {
     assert_eq!(embedded(&["-q", "-n", "-Orientation=6"]), Some(901 + 36));
     assert_eq!(embedded(&["-q", "-ThumbnailImage="]), None);
     fs::remove_dir_all(dir).unwrap();
+}
+
+/// ExifTool gets one command after the other and is not started anew.
+#[test]
+fn answers_belong_to_their_commands() {
+    for _ in 0..3 {
+        assert_eq!(
+            metadata("exiftool", &sample()).unwrap()["Model"],
+            ["Camera"]
+        );
+        // Binary data ends without a line break.
+        let found = embedded("exiftool", &sample(), "ThumbnailImage").unwrap();
+        assert_eq!(found.map(|jpeg| jpeg.len()), Some(901));
+        // An error must not spill into the next command.
+        let error = embedded("exiftool", Path::new("no such.jpg"), "ThumbnailImage").unwrap_err();
+        assert!(error.to_string().contains("no such.jpg"), "{error}");
+    }
 }
