@@ -1,5 +1,6 @@
 <script lang="ts">
   import { preview, showPhoto } from './api';
+  import { said, t } from './i18n.svelte';
   let { path, name }: { path: string; name: string } = $props();
   let src = $state('');
   let note = $state('');
@@ -15,10 +16,10 @@
       try {
         const jpeg = await preview(wanted);
         if (gone) return;
-        if (!jpeg.byteLength) note = 'This photo contains no preview.';
+        if (!jpeg.byteLength) note = t('This photo contains no preview.');
         else src = url = URL.createObjectURL(new Blob([jpeg], { type: 'image/jpeg' }));
       } catch (e) {
-        if (!gone) note = String(e);
+        if (!gone) note = said(e);
       }
     }, 80);
     return () => {
@@ -33,17 +34,17 @@
       await showPhoto(path);
     } catch (e) {
       src = '';
-      note = String(e);
+      note = said(e);
     }
   }
 </script>
 
 <div
-  role="button" tabindex="0" aria-label="Open {name} in its own window" title="Double-click to zoom in its own window"
+  role="button" tabindex="0" aria-label={t('Open {0} in its own window', name)} title={t('Double-click to zoom in its own window')}
   ondblclick={popOut} onkeydown={(e) => e.key === 'Enter' && !e.repeat && popOut()}
 >
-  {#if src}<img {src} alt="Preview of {name}" onerror={() => { src = ''; note = 'The preview cannot be shown.'; }} />
-  {:else}<p aria-live="polite">{note || 'Loading…'}</p>{/if}
+  {#if src}<img {src} alt={t('Preview of {0}', name)} onerror={() => { src = ''; note = t('The preview cannot be shown.'); }} />
+  {:else}<p aria-live="polite">{note || t('Loading…')}</p>{/if}
 </div>
 
 <style>

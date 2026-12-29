@@ -5,6 +5,7 @@
   import Map from './Map.svelte';
   import Thumb from './Thumb.svelte';
   import Zone from './Zone.svelte';
+  import { count, i18n, plural, said, t } from './i18n.svelte';
 
   type Shown = Photo & { at: LatLon | null };
   type Props = {
@@ -32,8 +33,6 @@
   let dialog: HTMLDialogElement;
   let map: Map;
 
-  const count = (n: number) => `${n} ${n === 1 ? 'photo' : 'photos'}`;
-
   let unzoned = $derived(photos.filter((p) => p.taken && !p.offset).length);
   let placed = $derived(photos.filter((p) => p.at).length);
   let byPath = $derived(new globalThis.Map(found.map((m) => [m.path, m])));
@@ -42,16 +41,16 @@
   let onMap = $derived(photos.map((p) => ({ ...p, at: byPath.get(p.path)?.position ?? null })));
 
   let result = $derived.by(() => {
-    if (error) return error;
-    if (unzoned && !zone) return `Choose the camera time zone: ${count(unzoned)} did not store one.`;
-    const parts = [`${count(hits.length)} on the track`];
+    if (error) return said(error);
+    if (unzoned && !zone) return t('Choose the camera time zone: {0} did not store one.', count(unzoned));
+    const parts = [t('{0} on the track', count(hits.length))];
     const undated = found.filter((m) => m.time === null).length;
     const outside = found.filter((m) => m.time !== null && !m.position).length;
     const kept = found.filter((m) => m.position).length - hits.length;
-    if (outside) parts.push(`${count(outside)} outside it or in a gap`);
-    if (undated) parts.push(`${count(undated)} without a capture time`);
-    if (kept) parts.push(`${count(kept)} already placed`);
-    return parts.join(', ') + (parts.length > 1 ? '. The others stay as they are.' : '.');
+    if (outside) parts.push(t('{0} outside it or in a gap', count(outside)));
+    if (undated) parts.push(t('{0} without a capture time', count(undated)));
+    if (kept) parts.push(t('{0} already placed', count(kept)));
+    return parts.join(', ') + (parts.length > 1 ? `. ${t('The others stay as they are.')}` : '.');
   });
 
   // The track is drawn in pieces, split where gaps are not filled.
@@ -111,23 +110,23 @@
     const fixed = shownZone.match(/^([+-])(\d\d):(\d\d)$/);
     const shift = fixed ? (Number(fixed[2]) * 60 + Number(fixed[3])) * (fixed[1] === '-' ? -60 : 60) : 0;
     const timeZone = fixed || shownZone === 'Z' ? 'UTC' : shownZone;
-    return new Intl.DateTimeFormat('en-GB', { ...style, timeZone }).format((time + shift) * 1000);
+    return new Intl.DateTimeFormat(i18n.language === 'de' ? 'de-DE' : 'en-GB', { ...style, timeZone }).format((time + shift) * 1000);
   }
   let photoSpan = $derived.by(() => {
     const times = found.flatMap((m) => (m.time === null ? [] : [m.time])).sort((a, b) => a - b);
-    return times.length ? `${format(times[0], true)} to ${format(times.at(-1)!, true)}` : '';
+    return times.length ? t('{0} to {1}', format(times[0], true), format(times.at(-1)!, true)) : '';
   });
 
   let clockText = $derived.by(() => {
-    if (!correction) return 'Camera clock is correct';
+    if (!correction) return t('Camera clock is correct');
     let rest = Math.abs(correction);
     const parts: string[] = [];
-    for (const [unit, size] of [['d', 86400], ['h', 3600], ['min', 60], ['s', 1]] as const) {
+    for (const [unit, size] of [[t('d'), 86400], ['h', 3600], ['min', 60], ['s', 1]] as const) {
       const n = Math.floor(rest / size);
       if (n) parts.push(`${n} ${unit}`);
       rest %= size;
     }
-    return `Camera clock was ${parts.join(' ')} ${correction > 0 ? 'slow' : 'fast'}`;
+    return t(correction > 0 ? 'Camera clock was {0} slow' : 'Camera clock was {0} fast', parts.join(' '));
   });
 
   onMount(() => {
@@ -162,7 +161,7 @@
 
   function useClock() {
     const seconds = civil(clock) - civil(taken(reference));
-    if (!Number.isFinite(seconds)) hint = 'Enter a date and time.';
+    if (!Number.isFinite(seconds)) hint = t('Enter a date and time.');
     else {
       correction = Math.round(seconds);
       referring = false;
@@ -173,19 +172,19 @@
     if (!referring) return;
     const time = byPath.get(reference)?.time;
     if (time == null) {
-      hint = 'Choose the camera time zone first.';
+      hint = t('Choose the camera time zone first.');
       return;
     }
     try {
       const pass = await trackTimeAt(at, time, gap);
       if (!pass || pass.metres > 500) {
-        hint = 'The track does not pass there. Click closer to the line.';
+        hint = t('The track does not pass there. Click closer to the line.');
         return;
       }
       correction += pass.time - time;
       referring = false;
     } catch (e) {
-      hint = String(e);
+      hint = said(e);
     }
   }
 
@@ -197,9 +196,9 @@
 
 <dialog bind:this={dialog} {onclose} aria-labelledby="match-title">
   <header>
-    <h1 id="match-title">Match photos to a track</h1>
-    <p>{count(photos.length)} and {names}</p>
-    <button class="help" title="F1" onclick={onhelp}>Help</button>
+    <h1 id="match-title">{t('Match photos to a track')}</h1>
+    <p>{t('{0} and {1}', count(photos.length), names)}</p>
+    <button class="help" title="F1" onclick={onhelp}>{t('Help')}</button>
   </header>
 
   <div class="top">
@@ -208,52 +207,52 @@
     </div>
     <div class="side">
       {#if unzoned}
-        <label>Camera time zone
+        <label>{t('Camera time zone')}
           <Zone bind:value={zone} />
         </label>
-        {#if photos.some((p) => p.offset)}<p>Photos that store their own time zone keep it.</p>{/if}
+        {#if photos.some((p) => p.offset)}<p>{t('Photos that store their own time zone keep it.')}</p>{/if}
       {:else}
-        <p>The photos store their own time zone.</p>
+        <p>{t('The photos store their own time zone.')}</p>
       {/if}
-      <label>Fill gaps in the track up to
+      <label>{t('Fill gaps in the track up to')}
         <select bind:value={gap}>
-          <option value={300}>5 minutes</option>
-          <option value={900}>15 minutes</option>
-          <option value={3600}>60 minutes</option>
+          <option value={300}>{t('5 minutes')}</option>
+          <option value={900}>{t('15 minutes')}</option>
+          <option value={3600}>{t('60 minutes')}</option>
         </select>
       </label>
       {#if placed}
-        <label class="check"><input type="checkbox" bind:checked={replace} />Replace the position of {count(placed)} already placed</label>
+        <label class="check"><input type="checkbox" bind:checked={replace} />{t('Replace the position of {0} already placed', count(placed))}</label>
       {/if}
 
-      <h2>Not sure about the camera clock?</h2>
+      <h2>{t('Not sure about the camera clock?')}</h2>
       {#if !referring}
-        <p>Choose a photo you can place exactly, or one that shows a correct clock. The correction is worked out for you.</p>
-        <button class="line" onclick={() => { referring = true; refer(photos.find((p) => p.taken)?.path ?? ''); }} disabled={!photos.some((p) => p.taken)}>Use a reference photo</button>
+        <p>{t('Choose a photo you can place exactly, or one that shows a correct clock. The correction is worked out for you.')}</p>
+        <button class="line" onclick={() => { referring = true; refer(photos.find((p) => p.taken)?.path ?? ''); }} disabled={!photos.some((p) => p.taken)}>{t('Use a reference photo')}</button>
       {:else}
-        <label {@attach (node) => node.scrollIntoView()}>Reference photo
+        <label {@attach (node) => node.scrollIntoView()}>{t('Reference photo')}
           <select value={reference} onchange={(e) => refer(e.currentTarget.value)}>
             {#each photos.filter((p) => p.taken) as p (p.path)}<option value={p.path}>{p.name}</option>{/each}
           </select>
         </label>
         {#key reference}<div class="preview"><Thumb path={reference} /></div>{/key}
-        <p>Click the track on the map where it was taken, or enter the time a clock in the photo shows:</p>
-        <label>Correct time, in the camera time zone
+        <p>{t('Click the track on the map where it was taken, or enter the time a clock in the photo shows:')}</p>
+        <label>{t('Correct time, in the camera time zone')}
           <input type="datetime-local" step="1" bind:value={clock} />
         </label>
         <p class="hint" aria-live="polite">{hint}</p>
         <div class="row">
-          <button class="line" onclick={useClock}>Use this time</button>
-          <button onclick={() => (referring = false)}>Cancel reference</button>
+          <button class="line" onclick={useClock}>{t('Use this time')}</button>
+          <button onclick={() => (referring = false)}>{t('Cancel reference')}</button>
         </div>
       {/if}
     </div>
   </div>
 
-  <section aria-label="Camera clock">
+  <section aria-label={t('Camera clock')}>
     <div class="spread">
       <h2 class="clock" aria-live="polite">{clockText}</h2>
-      <p>Slide until the photos sit where you took them.</p>
+      <p>{t('Slide until the photos sit where you took them.')}</p>
     </div>
     <div class="timeline">
       <svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true">
@@ -267,21 +266,21 @@
       {/each}
     </div>
     <div class="spread small">
-      <span>Track: {format(start, true)} to {format(end, true)}{zone || !unzoned ? '' : ' UTC'}</span>
-      {#if photoSpan}<span>Photos: {photoSpan}</span>{/if}
+      <span>{t('Track: {0} to {1}', format(start, true), format(end, true))}{zone || !unzoned ? '' : ' UTC'}</span>
+      {#if photoSpan}<span>{t('Photos: {0}', photoSpan)}</span>{/if}
     </div>
     <div class="row">
-      <button class="line" onclick={() => (correction -= 60)}>−1 min</button>
-      <input type="range" min={-LIMIT} max={LIMIT} step="60" value={correction} oninput={(e) => (correction = e.currentTarget.valueAsNumber)} aria-label="Camera clock correction" aria-valuetext={clockText} />
-      <button class="line" onclick={() => (correction += 60)}>+1 min</button>
-      <button disabled={!correction} onclick={() => (correction = 0)}>Reset</button>
+      <button class="line" onclick={() => (correction -= 60)}>{t('−1 min')}</button>
+      <input type="range" min={-LIMIT} max={LIMIT} step="60" value={correction} oninput={(e) => (correction = e.currentTarget.valueAsNumber)} aria-label={t('Camera clock correction')} aria-valuetext={clockText} />
+      <button class="line" onclick={() => (correction += 60)}>{t('+1 min')}</button>
+      <button disabled={!correction} onclick={() => (correction = 0)}>{t('Reset')}</button>
     </div>
   </section>
 
   <footer>
     <p aria-live="polite">{result}</p>
-    <button onclick={() => dialog.close()}>Cancel</button>
-    <button class="primary" disabled={!hits.length || !!error} onclick={apply}>Set {hits.length} {hits.length === 1 ? 'position' : 'positions'}</button>
+    <button onclick={() => dialog.close()}>{t('Cancel')}</button>
+    <button class="primary" disabled={!hits.length || !!error} onclick={apply}>{plural(hits.length, 'Set 1 position', 'Set {0} positions')}</button>
   </footer>
 </dialog>
 

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { basemap, problem, styles } from './basemap.svelte';
+  import { t } from './i18n.svelte';
 
   let { onclose }: { onclose: () => void } = $props();
 
@@ -15,7 +16,8 @@
   function use(e: SubmitEvent) {
     e.preventDefault();
     const own = { address: address.trim(), credit: credit.trim() };
-    wrong = id === 'own' ? problem(own.address) : '';
+    const found = id === 'own' ? problem(own.address) : '';
+    wrong = found && t(found);
     if (wrong) return;
     basemap.choose(id, own);
     dialog.close();
@@ -24,20 +26,20 @@
 
 <dialog bind:this={dialog} {onclose} aria-labelledby="style-title">
   <form onsubmit={use}>
-    <h2 id="style-title">Map style</h2>
+    <h2 id="style-title">{t('Map style')}</h2>
     <div role="radiogroup" aria-labelledby="style-title">
       {#each styles as s (s.id)}
         <label class="style">
           <input type="radio" name="style" value={s.id} bind:group={id} />
-          <span>{s.name}</span> <span class="note">{s.note}</span>
+          <span>{t(s.name)}</span> <span class="note">{t(s.note)}</span>
         </label>
       {/each}
-      <label class="style"><input type="radio" name="style" value="own" bind:group={id} />Own map</label>
+      <label class="style"><input type="radio" name="style" value="own" bind:group={id} />{t('Own map')}</label>
     </div>
     {#if id === 'own'}
       <div class="own">
         <label>
-          Address of the style or the tiles
+          {t('Address of the style or the tiles')}
           <input
             type="text" spellcheck="false" autocomplete="off" placeholder={'https://example.org/{z}/{x}/{y}.png'}
             aria-invalid={!!wrong} aria-describedby="style-wrong" bind:value={address} oninput={() => (wrong = '')}
@@ -45,15 +47,15 @@
         </label>
         <p id="style-wrong" class="wrong" aria-live="polite">{wrong}</p>
         <label>
-          Credit shown on the map
-          <input type="text" autocomplete="off" placeholder="© Map provider" bind:value={credit} />
+          {t('Credit shown on the map')}
+          <input type="text" autocomplete="off" placeholder={t('© Map provider')} bind:value={credit} />
         </label>
-        <p class="note">Styles usually bring their credit along; for tiles, enter the one the provider asks for. If the provider needs a key, put it in the address. It is stored unencrypted on this computer and sent only to the map provider.</p>
+        <p class="note">{t('Styles usually bring their credit along; for tiles, enter the one the provider asks for. If the provider needs a key, put it in the address. It is stored unencrypted on this computer and sent only to the map provider.')}</p>
       </div>
     {/if}
     <div class="actions">
-      <button type="button" onclick={() => dialog.close()}>Cancel</button>
-      <button class="primary">Use this map</button>
+      <button type="button" onclick={() => dialog.close()}>{t('Cancel')}</button>
+      <button class="primary">{t('Use this map')}</button>
     </div>
   </form>
 </dialog>

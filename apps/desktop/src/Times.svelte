@@ -4,6 +4,7 @@
   import type { Shown } from './Areas.svelte';
   import { civil } from './fields';
   import Zone from './Zone.svelte';
+  import { count, plural, said, t } from './i18n.svelte';
 
   export type NewTime = { path: string; taken: string; offset: string | null };
   type Props = {
@@ -35,8 +36,8 @@
   let example = $derived(dated.find((p) => p.path === focused?.path) ?? dated[0]);
   let shift = $derived(sign * ((days ?? 0) * 86400 + (hours ?? 0) * 3600 + (minutes ?? 0) * 60 + (seconds ?? 0)));
   let missing = $derived(
-    mode === 'travel' && unzoned && !camera ? 'Choose the time zone of the camera.'
-    : mode !== 'clock' && !place ? 'Choose the time zone where you took the photos.'
+    mode === 'travel' && unzoned && !camera ? t('Choose the time zone of the camera.')
+    : mode !== 'clock' && !place ? t('Choose the time zone where you took the photos.')
     : '',
   );
   let rows = $derived(
@@ -48,12 +49,11 @@
   );
   let changed = $derived(missing || wrong ? [] : rows.filter((r) => r.was !== r.now));
 
-  const count = (n: number) => `${n} ${n === 1 ? 'photo' : 'photos'}`;
   let result = $derived.by(() => {
     if (wrong || missing) return wrong || missing;
-    const parts = [`The time changes in ${count(changed.length)}.`];
-    if (undated) parts.push(`${count(undated)} without a capture time ${undated === 1 ? 'is' : 'are'} left out.`);
-    if (failed) parts.push(`${count(failed)} with an invalid time ${failed === 1 ? 'is' : 'are'} left out.`);
+    const parts = [t('The time changes in {0}.', count(changed.length))];
+    if (undated) parts.push(plural(undated, '1 photo without a capture time is left out.', '{0} photos without a capture time are left out.'));
+    if (failed) parts.push(plural(failed, '1 photo with an invalid time is left out.', '{0} photos with an invalid time are left out.'));
     return parts.join(' ');
   });
 
@@ -70,11 +70,11 @@
       .then((times) => {
         if (turn !== asked) return; // an older answer that arrives late
         wrong = '';
-        failed = times.filter((t) => !t).length;
-        found = times.flatMap((t, i) => (t ? [{ path: shots[i].path, taken: t[0], offset: t[1] }] : []));
+        failed = times.filter((time) => !time).length;
+        found = times.flatMap((time, i) => (time ? [{ path: shots[i].path, taken: time[0], offset: time[1] }] : []));
       })
       .catch((e) => {
-        if (turn === asked) wrong = String(e);
+        if (turn === asked) wrong = said(e);
       });
   });
 
@@ -107,37 +107,37 @@
 
 <dialog bind:this={dialog} {onclose} aria-labelledby="times-title">
   <form onsubmit={apply}>
-    <h2 id="times-title">Correct the capture times of {count(photos.length)}</h2>
+    <h2 id="times-title">{t('Correct the capture times of {0}', count(photos.length))}</h2>
     <div role="radiogroup" aria-labelledby="times-title">
-      <label class="mode"><input type="radio" name="mode" value="clock" bind:group={mode} />The camera clock was wrong</label>
-      <label class="mode"><input type="radio" name="mode" value="travel" bind:group={mode} />The camera showed the time of another place</label>
-      <label class="mode"><input type="radio" name="mode" value="zone" bind:group={mode} />The time is right, but the time zone is missing or wrong</label>
+      <label class="mode"><input type="radio" name="mode" value="clock" bind:group={mode} />{t('The camera clock was wrong')}</label>
+      <label class="mode"><input type="radio" name="mode" value="travel" bind:group={mode} />{t('The camera showed the time of another place')}</label>
+      <label class="mode"><input type="radio" name="mode" value="zone" bind:group={mode} />{t('The time is right, but the time zone is missing or wrong')}</label>
     </div>
 
     {#if mode === 'clock'}
       <div class="fields">
-        <label>Change the times to
-          <select bind:value={sign}><option value={1}>later</option><option value={-1}>earlier</option></select>
+        <label>{t('Change the times to')}
+          <select bind:value={sign}><option value={1}>{t('later')}</option><option value={-1}>{t('earlier')}</option></select>
         </label>
-        <label>Days<input type="number" min="0" max="36500" bind:value={days} /></label>
-        <label>Hours<input type="number" min="0" max="999" bind:value={hours} /></label>
-        <label>Minutes<input type="number" min="0" max="999" bind:value={minutes} /></label>
-        <label>Seconds<input type="number" min="0" max="999" bind:value={seconds} /></label>
+        <label>{t('Days')}<input type="number" min="0" max="36500" bind:value={days} /></label>
+        <label>{t('Hours')}<input type="number" min="0" max="999" bind:value={hours} /></label>
+        <label>{t('Minutes')}<input type="number" min="0" max="999" bind:value={minutes} /></label>
+        <label>{t('Seconds')}<input type="number" min="0" max="999" bind:value={seconds} /></label>
       </div>
       {#if example}
-        <div class="one"><label>Or enter the correct time of {example.name}<input type="datetime-local" step="1" value={right} onchange={useTime} /></label></div>
+        <div class="one"><label>{t('Or enter the correct time of {0}', example.name)}<input type="datetime-local" step="1" value={right} onchange={useTime} /></label></div>
       {/if}
     {:else}
       <div class="fields wide">
-        {#if mode === 'travel' && unzoned}<label>Time zone of the camera<Zone bind:value={camera} /></label>{/if}
-        <label>Time zone where you took the photos<Zone bind:value={place} /></label>
+        {#if mode === 'travel' && unzoned}<label>{t('Time zone of the camera')}<Zone bind:value={camera} /></label>{/if}
+        <label>{t('Time zone where you took the photos')}<Zone bind:value={place} /></label>
       </div>
-      {#if mode === 'travel' && dated.some((p) => p.offset)}<p>Photos that store a time zone are converted from that one.</p>{/if}
+      {#if mode === 'travel' && dated.some((p) => p.offset)}<p>{t('Photos that store a time zone are converted from that one.')}</p>{/if}
     {/if}
 
     <div class="scroll">
       <table>
-        <thead><tr><th scope="col">Photo</th><th scope="col">Now</th><th scope="col">New</th></tr></thead>
+        <thead><tr><th scope="col">{t('Photo')}</th><th scope="col">{t('Now')}</th><th scope="col">{t('New')}</th></tr></thead>
         <tbody>
           {#each missing ? [] : rows as r (r.path)}
             <tr class={{ same: r.was === r.now }}><td>{r.name}</td><td>{r.was}</td><td>{r.now}</td></tr>
@@ -146,11 +146,11 @@
       </table>
     </div>
     <p class="result" aria-live="polite">{result}</p>
-    <p>Positions that you already set do not move. Nothing is written until you save.</p>
+    <p>{t('Positions that you already set do not move. Nothing is written until you save.')}</p>
     <div class="actions">
-      <button type="button" class="help" title="F1" onclick={onhelp}>Help</button>
-      <button type="button" onclick={() => dialog.close()}>Cancel</button>
-      <button class="primary" disabled={!changed.length}>Change the times</button>
+      <button type="button" class="help" title="F1" onclick={onhelp}>{t('Help')}</button>
+      <button type="button" onclick={() => dialog.close()}>{t('Cancel')}</button>
+      <button class="primary" disabled={!changed.length}>{t('Change the times')}</button>
     </div>
   </form>
 </dialog>

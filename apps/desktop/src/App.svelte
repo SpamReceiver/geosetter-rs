@@ -38,12 +38,13 @@
   import Thumb from './Thumb.svelte';
   import Times, { type NewTime } from './Times.svelte';
   import Divider from './Divider.svelte';
+  import { choose as chooseLanguage, count, i18n, LANGUAGES, named, plural, said, t, type Text } from './i18n.svelte';
 
   // `remove` takes the old location out, `at` is a new position, `view` a new view point,
   // `texts` the edited metadata fields.
   type Pending = Record<string, { remove?: boolean; at?: LatLon; ele?: number | null; view?: LatLon; texts?: Record<string, Edit> }>;
 
-  const READING = 'Reading photos…';
+  const READING: Text = 'Reading photos…';
 
   let photos = $state.raw<Photo[]>([]);
   // How many photos of the folder were left out because the reading was stopped.
@@ -60,7 +61,7 @@
   let side = $state<number>();
   let showMarker = $state(true);
   let aiming = $state(false);
-  let busy = $state('');
+  let busy = $state<Text | ''>('');
   let progress = $state.raw<Progress | null>(null);
   let message = $state('');
   let reviewing = $state(false);
@@ -117,8 +118,9 @@
   let hint = $derived.by(() => {
     if (!aiming) return '';
     const skipped = selected.length - placed.length;
-    const rest = skipped ? ` ${skipped} without a position ${skipped === 1 ? 'is' : 'are'} skipped.` : '';
-    return `Click what you photographed. The direction is set for ${placed.length} ${placed.length === 1 ? 'photo' : 'photos'}.${rest}`;
+    const parts = [t('Click what you photographed. The direction is set for {0}.', count(placed.length))];
+    if (skipped) parts.push(plural(skipped, '1 without a position is skipped.', '{0} without a position are skipped.'));
+    return parts.join(' ');
   });
   let rows = $derived(
     changes.flatMap((p) => {
@@ -126,20 +128,20 @@
       const old = photos.find((o) => o.path === p.path)!;
       const out: { photo: string; field: string; now: string; then: string }[] = [];
       const add = (field: string, now: string, then: string) => out.push({ photo: p.name, field, now, then });
-      const gone = p.fixed ? 'Stays in the RAW file' : 'Removed';
-      if (at || (remove && old.position)) add('Position', format(old.position), at ? format(at) : gone);
-      if (remove && old.ele !== null && p.ele === null) add('Altitude', `${Math.round(old.ele)} m`, gone);
+      const gone = p.fixed ? t('Stays in the RAW file') : t('Removed');
+      if (at || (remove && old.position)) add(t('Position'), format(old.position), at ? format(at) : gone);
+      if (remove && old.ele !== null && p.ele === null) add(t('Altitude'), `${Math.round(old.ele)} m`, gone);
       if (p.turned || (remove && old.direction !== null)) {
-        add('Direction', formatDirection(old.direction, old.magnetic), p.turned ? formatDirection(p.direction, false) : gone);
+        add(t('Direction'), formatDirection(old.direction, old.magnetic), p.turned ? formatDirection(p.direction, false) : gone);
       }
-      if (remove && p.places.length) add('Place names', p.places.join(', '), withPlaces ? gone : 'Kept');
-      if (remove && !out.length) add('Other location data', 'Stored', gone);
-      for (const { label, was, now } of Object.values(p.texts)) add(label, was || 'Not set', now || 'Removed');
+      if (remove && p.places.length) add(t('Place names'), p.places.join(', '), withPlaces ? gone : t('Kept'));
+      if (remove && !out.length) add(t('Other location data'), t('Stored'), gone);
+      for (const { label, was, now } of Object.values(p.texts)) add(named(label), was || t('Not set'), now || t('Removed'));
       return out;
     }),
   );
 
-  const format = (at: LatLon | null) => (at ? `${at[0].toFixed(5)}, ${at[1].toFixed(5)}` : 'Not set');
+  const format = (at: LatLon | null) => (at ? `${at[0].toFixed(5)}, ${at[1].toFixed(5)}` : t('Not set'));
 
   // A report can arrive after the work has ended; it must not bring the bar back.
   function report(p: Progress) {
@@ -147,7 +149,7 @@
   }
 
   /** Whether nothing gets lost, or the person agrees to lose it. */
-  async function mayDiscard(action: string, okLabel: string) {
+  async function mayDiscard(warning: Text, okLabel: Text) {
     if (asking) return false;
     // A text that is still being typed counts as a change.
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
@@ -155,8 +157,8 @@
     if (!changes.length) return true;
     asking = true;
     try {
-      const count = changes.length === 1 ? '1 photo has' : `${changes.length} photos have`;
-      return await ask(`${count} unsaved changes. They are lost if you ${action}.`, okLabel);
+      const unsaved = plural(changes.length, '1 photo has unsaved changes.', '{0} photos have unsaved changes.');
+      return await ask(`${unsaved} ${t(warning)}`, t(okLabel));
     } finally {
       asking = false;
     }
@@ -169,7 +171,7 @@
   }
 
   async function mayLeave() {
-    if (!(await mayDiscard('open another folder', 'Discard changes'))) return false;
+    if (!(await mayDiscard('They are lost if you open another folder.', 'Discard changes'))) return false;
     if (resuming) message = '';
     resuming = false;
     return true;
@@ -183,10 +185,10 @@
     if (locked() || !paths.length) return;
     if (paths.every(isTrack)) {
       if (toMatch.length) await useTracks(paths);
-      else message = 'Open a folder with photos first, then drop the track files.';
+      else message = t('Open a folder with photos first, then drop the track files.');
     } else if (paths.length === 1 && (await folderReady(paths[0]).catch(() => false))) {
       if (await mayLeave()) await openPhotos(paths[0]);
-    } else message = 'Drop one folder with photos, or track files: GPX, KML, GeoJSON or CSV.';
+    } else message = t('Drop one folder with photos, or track files: GPX, KML, GeoJSON or CSV.');
   }
 
   /** Opens the folder of the last session. A drive that is not connected can take long to answer, so nothing is locked meanwhile. */
@@ -194,16 +196,16 @@
     const last = session.folder;
     if (!last) return;
     resuming = true;
-    message = `Looking for the last folder, ${last}…`;
+    message = t('Looking for the last folder, {0}…', last);
     const ready = await folderReady(last).catch(() => false);
     if (!resuming) return;
     resuming = false;
     if (ready) await openPhotos(last);
-    else message = `The last folder is not available: ${last}. If it is on another drive, connect it and choose Open folder.`;
+    else message = t('The last folder is not available: {0}. If it is on another drive, connect it and choose Open folder.', last);
   }
 
   onMount(() => {
-    void beforeExit(() => mayDiscard('exit', 'Exit without saving'));
+    void beforeExit(() => mayDiscard('They are lost if you exit.', 'Exit without saving'));
     void onDrop((over) => (hovering = over && !locked()), dropped);
     void resume();
   });
@@ -218,9 +220,9 @@
       pending = {};
       past = [];
       aiming = false;
-      if (!photos.length && !rest) message = 'No photos in this folder.';
+      if (!photos.length && !rest) message = t('No photos in this folder.');
       const cut = found.interrupted;
-      if (cut.length) message = `An earlier save was cut off: ${cut.join(', ')}. If the photo is damaged, replace it with the file ending in _saved. Otherwise delete that file.`;
+      if (cut.length) message = t('An earlier save was cut off: {0}. If the photo is damaged, replace it with the file ending in _saved. Otherwise delete that file.', cut.join(', '));
       // Wait for the list to reach the map before fitting it.
       requestAnimationFrame(() => map.fit());
     });
@@ -240,9 +242,9 @@
     message = '';
     try {
       await work();
-      if (rest) message = `Stopped after ${photos.length} of ${photos.length + rest} photos. ${message}`.trim();
+      if (rest) message = `${t('Stopped after {0} of {1} photos.', photos.length, photos.length + rest)} ${message}`.trim();
     } catch (e) {
-      message = String(e);
+      message = said(e);
     } finally {
       busy = '';
       progress = null;
@@ -324,7 +326,7 @@
     asking = true;
     try {
       const name = photos.find((p) => p.path === path)?.name;
-      if (!(await ask(`Move ${name} to this place?`, 'Move photo'))) return false;
+      if (!(await ask(t('Move {0} to this place?', name ?? ''), t('Move photo')))) return false;
     } finally {
       asking = false;
     }
@@ -382,7 +384,7 @@
       else delete next[path]; // only assigned, not saved
     }
     const stuck = located.filter((p) => p.fixed).map((p) => p.name);
-    message = stuck.length ? `The location inside RAW files stays, because they are never written: ${stuck.join(', ')}` : '';
+    message = stuck.length ? t('The location inside RAW files stays, because they are never written: {0}', stuck.join(', ')) : '';
     pending = next;
   }
 
@@ -425,12 +427,12 @@
     if (!aiming) return place(at);
     const paths = placed.filter((p) => aim(p.at!, at, reach)).map((p) => p.path);
     if (!paths.length) {
-      message = 'That is where the photo was taken. Click what it shows.';
+      message = t('That is where the photo was taken. Click what it shows.');
       return;
     }
     setView(paths, at);
     const here = placed.length - paths.length;
-    if (here) message = `${here} ${here === 1 ? 'photo was' : 'photos were'} taken right there and left out.`;
+    if (here) message = plural(here, '1 photo was taken right there and left out.', '{0} photos were taken right there and left out.');
     session.showDirection = true;
     aiming = false;
   }
@@ -440,7 +442,7 @@
       const picked = await pickTracks();
       if (picked?.length) await useTracks(picked);
     } catch (e) {
-      message = String(e);
+      message = said(e);
     }
   }
 
@@ -459,9 +461,9 @@
       }
       const track = await loadTrack(picked, columns);
       const name = picked[0].split(/[\\/]/).at(-1)!;
-      matching = { track, names: picked.length === 1 ? name : `${picked.length} track files` };
+      matching = { track, names: picked.length === 1 ? name : t('{0} track files', picked.length) };
     } catch (e) {
-      message = String(e);
+      message = said(e);
     } finally {
       busy = '';
     }
@@ -481,7 +483,7 @@
 
   function openHelp() {
     const searching = document.activeElement?.closest('.search');
-    const reading = document.activeElement?.closest('[aria-label="Metadata"]');
+    const reading = document.activeElement?.closest('[data-area="metadata"]');
     help = matching || asked ? 'track' : timing ? 'times' : styling ? 'style' : reviewing ? 'save' : searching ? 'search' : aiming ? 'direction' : reading ? 'areas' : 'start';
   }
 
@@ -505,8 +507,8 @@
   function remains(files: string[]) {
     const originals = files.filter((f) => f.endsWith('_original'));
     const parts = files.filter((f) => !f.endsWith('_original'));
-    if (originals.length) parts.push(originals.length === 1 ? originals[0] : `${originals.length} kept originals (…_original)`);
-    return parts.length ? ` The location is still in: ${parts.join(', ')}.` : '';
+    if (originals.length) parts.push(originals.length === 1 ? originals[0] : t('{0} kept originals (…_original)', originals.length));
+    return parts.length ? ` ${t('The location is still in: {0}.', parts.join(', '))}` : '';
   }
 
   /** Says what the drive did not keep of the saved files, such as their date. */
@@ -515,7 +517,7 @@
     for (const { path, lost } of saved) {
       for (const what of lost) files.set(what, [...(files.get(what) ?? []), path.split(/[\\/]/).at(-1)!]);
     }
-    return [...files].map(([what, names]) => ` Note for ${names.length === 1 ? names[0] : `${names.length} photos`}: ${what}.`).join('');
+    return [...files].map(([what, names]) => ` ${t('Note for {0}: {1}.', names.length === 1 ? names[0] : count(names.length), said(what))}`).join('');
   }
 
   async function write() {
@@ -545,12 +547,12 @@
       saves += 1;
       const failed = results.filter((r) => r.error);
       message = failed.length
-        ? `${done.size} saved, ${failed.length} not saved: ${failed.map((f) => `${f.path}: ${f.error}`).join('; ')}`
-        : `${done.size} saved.`;
+        ? t('{0} saved, {1} not saved: {2}', done.size, failed.length, failed.map((f) => `${f.path}: ${said(f.error)}`).join('; '))
+        : t('{0} saved.', done.size);
       message += losses(results);
       message += remains(results.flatMap((r) => r.left));
     } catch (e) {
-      message = String(e);
+      message = said(e);
     } finally {
       busy = '';
       progress = null;
@@ -565,91 +567,94 @@
   <div class="work" inert={!!busy}>
   <header>
     <h1 title={folder}>{folder ? folder.split(/[\\/]/).filter(Boolean).at(-1) : 'geosetter-rs'}</h1>
-    <button disabled={!toMatch.length} title="Place photos by their capture time along a GPS track" onclick={openTrack}>
-      <RouteIcon size={16} />Match {selected.length ? `${toMatch.length} selected` : 'all'} to a track
+    <button disabled={!toMatch.length} title={t('Place photos by their capture time along a GPS track')} onclick={openTrack}>
+      <RouteIcon size={16} />{selected.length ? t('Match {0} selected to a track', toMatch.length) : t('Match all to a track')}
     </button>
-    <button disabled={!toMatch.length} title="Correct the capture times of the selected photos, or of all if none is selected" onclick={() => { aiming = false; timing = true; }}><ClockIcon size={16} />Correct times</button>
-    <button title="Choose the folder with your photos" onclick={choose}><FolderOpenIcon size={16} />Open folder</button>
-    <button title="Explains what you are doing now (F1)" onclick={openHelp}><CircleQuestionMarkIcon size={16} />Help</button>
+    <button disabled={!toMatch.length} title={t('Correct the capture times of the selected photos, or of all if none is selected')} onclick={() => { aiming = false; timing = true; }}><ClockIcon size={16} />{t('Correct times')}</button>
+    <button title={t('Choose the folder with your photos')} onclick={choose}><FolderOpenIcon size={16} />{t('Open folder')}</button>
+    <button title={t('Explains what you are doing now (F1)')} onclick={openHelp}><CircleQuestionMarkIcon size={16} />{t('Help')}</button>
+    <select aria-label={t('Language')} title={t('Language of the app')} value={i18n.language} onchange={(e) => chooseLanguage(e.currentTarget.value)}>
+      {#each LANGUAGES as l (l.id)}<option value={l.id} lang={l.id}>{l.name}</option>{/each}
+    </select>
   </header>
 
-  <div class="toolbar" role="group" aria-label="Map and photos">
+  <div class="toolbar" role="group" aria-label={t('Map and photos')}>
     <div class="group" role="group" aria-labelledby="group-place">
-      <span class="caption" id="group-place">Marker and photo location</span>
+      <span class="caption" id="group-place">{t('Marker and photo location')}</span>
       <div class="buttons">
-        <button class="assign" disabled={!marker || !selected.length} title="Assign: move the selected photos to the red marker. Needs a marker and selected photos." onclick={assign}>
-          <MapPinCheckIcon size={16} />Assign to {selected.length} {selected.length === 1 ? 'photo' : 'photos'}
+        <button class="assign" disabled={!marker || !selected.length} title={t('Assign: move the selected photos to the red marker. Needs a marker and selected photos.')} onclick={assign}>
+          <MapPinCheckIcon size={16} />{plural(selected.length, 'Assign to 1 photo', 'Assign to {0} photos')}
         </button>
           <button
-            disabled={!located.length} title="Remove location: take the location out of the selected photos. Needs selected photos that contain one."
+            disabled={!located.length} title={t('Remove location: take the location out of the selected photos. Needs selected photos that contain one.')}
             onclick={removeLocation}
-          ><MapPinOffIcon size={16} /><span class="label">Remove location</span></button>
+          ><MapPinOffIcon size={16} /><span class="label">{t('Remove location')}</span></button>
         <button
-          disabled={!focused?.at} title="Marker from photo: put the red marker where the photo selected last was taken"
+          disabled={!focused?.at} title={t('Marker from photo: put the red marker where the photo selected last was taken')}
           onclick={() => place(focused!.at!, focused!.ele)}
         >
-          <ImageUpIcon size={16} /><span class="label">Marker from photo</span>
+          <ImageUpIcon size={16} /><span class="label">{t('Marker from photo')}</span>
         </button>
-        <button disabled={step <= 0} title="Previous marker: move the red marker back to where it was before" onclick={() => { step -= 1; showMarker = true; }}><ArrowLeftIcon size={16} /><span class="label">Previous marker</span></button>
-        <button disabled={step >= trail.length - 1} title="Next marker: move the red marker forward again, after Previous marker" onclick={() => { step += 1; showMarker = true; }}><ArrowRightIcon size={16} /><span class="label">Next marker</span></button>
+        <button disabled={step <= 0} title={t('Previous marker: move the red marker back to where it was before')} onclick={() => { step -= 1; showMarker = true; }}><ArrowLeftIcon size={16} /><span class="label">{t('Previous marker')}</span></button>
+        <button disabled={step >= trail.length - 1} title={t('Next marker: move the red marker forward again, after Previous marker')} onclick={() => { step += 1; showMarker = true; }}><ArrowRightIcon size={16} /><span class="label">{t('Next marker')}</span></button>
         <button
-          class="opens" aria-expanded={session.showFavorites} title="Favorites: open or close your list of saved places"
+          class="opens" aria-expanded={session.showFavorites} title={t('Favorites: open or close your list of saved places')}
           onclick={() => { session.showFavorites = !session.showFavorites; aiming = false; }}
-        ><StarIcon size={16} /><span class="label">Favorites</span></button>
+        ><StarIcon size={16} /><span class="label">{t('Favorites')}</span></button>
       </div>
     </div>
     <div class="group" role="group" aria-labelledby="group-direction">
-      <span class="caption" id="group-direction">Direction</span>
+      <span class="caption" id="group-direction">{t('Direction')}</span>
       <div class="buttons">
         <button
-          aria-pressed={aiming} disabled={!placed.length} title="Set direction: click on the map what the selected photos show. Needs selected photos with a position."
+          aria-pressed={aiming} disabled={!placed.length} title={t('Set direction: click on the map what the selected photos show. Needs selected photos with a position.')}
           onclick={() => (aiming = !aiming)}
-        ><CrosshairIcon size={16} /><span class="label">Set direction</span></button>
+        ><CrosshairIcon size={16} /><span class="label">{t('Set direction')}</span></button>
       </div>
     </div>
     <div class="group zoom" role="group" aria-labelledby="group-zoom">
-      <span class="caption" id="group-zoom">Quick zoom</span>
+      <span class="caption" id="group-zoom">{t('Quick zoom')}</span>
       <div class="buttons">
         <button
-          role="switch" aria-checked={session.follow} title="Follow photo: move the map to each photo you select in the list"
+          role="switch" aria-checked={session.follow} title={t('Follow photo: move the map to each photo you select in the list')}
           onclick={() => { session.follow = !session.follow; follow(); }}
-        ><LocateFixedIcon size={16} /><span class="label">Follow photo</span></button>
-        <button title="Zoom to all: show all placed photos on the map" onclick={() => map.fit()}><MaximizeIcon size={16} /><span class="label">Zoom to all</span></button>
-        <button disabled={!selected.length} title="Zoom to selection: show the selected photos on the map" onclick={() => map.fit(selected)}><FocusIcon size={16} /><span class="label">Zoom to selection</span></button>
+        ><LocateFixedIcon size={16} /><span class="label">{t('Follow photo')}</span></button>
+        <button title={t('Zoom to all: show all placed photos on the map')} onclick={() => map.fit()}><MaximizeIcon size={16} /><span class="label">{t('Zoom to all')}</span></button>
+        <button disabled={!selected.length} title={t('Zoom to selection: show the selected photos on the map')} onclick={() => map.fit(selected)}><FocusIcon size={16} /><span class="label">{t('Zoom to selection')}</span></button>
       </div>
     </div>
     <div class="group" role="group" aria-labelledby="group-view">
-      <span class="caption" id="group-view">Show or hide</span>
+      <span class="caption" id="group-view">{t('Show or hide')}</span>
       <div class="buttons">
-        <button role="switch" aria-checked={showMarker} title="Marker: show or hide the red marker" onclick={() => (showMarker = !showMarker)}><MapPinIcon size={16} /><span class="label">Marker</span></button>
-        <button role="switch" aria-checked={session.showPhotos} title="Photo positions: show or hide the photos on the map" onclick={() => (session.showPhotos = !session.showPhotos)}><ImagesIcon size={16} /><span class="label">Photo positions</span></button>
+        <button role="switch" aria-checked={showMarker} title={t('Marker: show or hide the red marker')} onclick={() => (showMarker = !showMarker)}><MapPinIcon size={16} /><span class="label">{t('Marker')}</span></button>
+        <button role="switch" aria-checked={session.showPhotos} title={t('Photo positions: show or hide the photos on the map')} onclick={() => (session.showPhotos = !session.showPhotos)}><ImagesIcon size={16} /><span class="label">{t('Photo positions')}</span></button>
         <button
-          role="switch" aria-checked={session.showDirection} title="Selected direction: show or hide what the photo selected last covers, in pink"
+          role="switch" aria-checked={session.showDirection} title={t('Selected direction: show or hide what the photo selected last covers, in pink')}
           onclick={() => (session.showDirection = !session.showDirection)}
-        ><CompassIcon size={16} /><span class="label">Selected direction</span></button>
+        ><CompassIcon size={16} /><span class="label">{t('Selected direction')}</span></button>
         <button
-          role="switch" aria-checked={session.showDirections} disabled={!session.showPhotos} title="Other directions: show or hide what the other photos cover, in blue. Needs Photo positions."
+          role="switch" aria-checked={session.showDirections} disabled={!session.showPhotos} title={t('Other directions: show or hide what the other photos cover, in blue. Needs Photo positions.')}
           onclick={() => (session.showDirections = !session.showDirections)}
-        ><RadarIcon size={16} /><span class="label">Other directions</span></button>
-        <button role="switch" aria-checked={layout.shown.preview} title="Preview: show or hide the large picture of the photo selected last" onclick={() => (layout.shown.preview = !layout.shown.preview)}><ImageIcon size={16} /><span class="label">Preview</span></button>
-        <button role="switch" aria-checked={layout.shown.metadata} title="Metadata: show or hide the data stored in the photo selected last" onclick={() => (layout.shown.metadata = !layout.shown.metadata)}><TablePropertiesIcon size={16} /><span class="label">Metadata</span></button>
+        ><RadarIcon size={16} /><span class="label">{t('Other directions')}</span></button>
+        <button role="switch" aria-checked={layout.shown.preview} title={t('Preview: show or hide the large picture of the photo selected last')} onclick={() => (layout.shown.preview = !layout.shown.preview)}><ImageIcon size={16} /><span class="label">{t('Preview')}</span></button>
+        <button role="switch" aria-checked={layout.shown.metadata} title={t('Metadata: show or hide the data stored in the photo selected last')} onclick={() => (layout.shown.metadata = !layout.shown.metadata)}><TablePropertiesIcon size={16} /><span class="label">{t('Metadata')}</span></button>
       </div>
     </div>
     <div class="group" role="group" aria-labelledby="group-map">
-      <span class="caption" id="group-map">Map</span>
+      <span class="caption" id="group-map">{t('Map')}</span>
       <div class="buttons">
-        <button title="Map style: choose how the map looks" onclick={() => (styling = true)}><LayersIcon size={16} /><span class="label">Map style</span></button>
+        <button title={t('Map style: choose how the map looks')} onclick={() => (styling = true)}><LayersIcon size={16} /><span class="label">{t('Map style')}</span></button>
       </div>
     </div>
   </div>
 
-  <aside aria-label="Photos" bind:this={list}>
-    <p><strong>{photos.length} {rest ? `of ${photos.length + rest} ` : ''}photos</strong> <span>{selected.length} selected</span></p>
-    {#if rest}<button class="filter" onclick={openRest}>Read the other {rest}</button>{/if}
+  <aside aria-label={t('Photos')} bind:this={list}>
+    <p><strong>{rest ? t('{0} of {1} photos', photos.length, photos.length + rest) : count(photos.length)}</strong> <span>{t('{0} selected', selected.length)}</span></p>
+    {#if rest}<button class="filter" onclick={openRest}>{t('Read the other {0}', rest)}</button>{/if}
     <button class="filter" aria-pressed={session.onlyUnplaced} disabled={!photos.length && !session.onlyUnplaced} onclick={toggleUnplaced}>
-      Only without location ({unplaced.size})
+      {t('Only without location ({0})', unplaced.size)}
     </button>
-    {#if photos.length && !listed.size}<p>No photos without a location.</p>{/if}
+    {#if photos.length && !listed.size}<p>{t('No photos without a location.')}</p>{/if}
     <ul ondragstart={(e) => e.preventDefault()}>
       {#each shown as p (p.path)}
         <!-- Hidden rather than removed, so that previews are not loaded again. -->
@@ -663,9 +668,9 @@
           >
             <Thumb path={p.path} />
             <span class="name">{p.name}</span>
-            {#if p.error}<span class="tag warn" title={p.error}>Unreadable</span>
-            {:else if p.changed}<span class="tag warn">Changed</span>
-            {:else if !p.at}<span class="tag">Not placed</span>{/if}
+            {#if p.error}<span class="tag warn" title={said(p.error)}>{t('Unreadable')}</span>
+            {:else if p.changed}<span class="tag warn">{t('Changed')}</span>
+            {:else if !p.at}<span class="tag">{t('Not placed')}</span>{/if}
           </button>
         </li>
       {/each}
@@ -691,21 +696,21 @@
   </div>
 
   <footer>
-    <p aria-live="polite">{busy || message || (changes.length ? `${changes.length} with unsaved changes` : 'No unsaved changes')}</p>
+    <p aria-live="polite">{(busy && t(busy)) || message || (changes.length ? t('{0} with unsaved changes', changes.length) : t('No unsaved changes'))}</p>
     {#if progress?.[1]}
-      <span class="count">{progress[0]} of {progress[1]}</span>
-      <progress aria-label={busy} value={progress[0]} max={progress[1]}></progress>
+      <span class="count">{t('{0} of {1}', ...progress)}</span>
+      <progress aria-label={busy && t(busy)} value={progress[0]} max={progress[1]}></progress>
     {/if}
-    {#if busy === READING}<button class="stop" title="Esc" onclick={stop}>Stop</button>{/if}
-    <button disabled={!!busy || !past.length} title="Take back the last change that is not saved yet" onclick={undo}><Undo2Icon size={16} />Undo last change</button>
-    <button class="primary" disabled={!!busy || !changes.length} title="Check the list of changes, then write them to the photos" onclick={review}><SaveIcon size={16} />Review and save</button>
+    {#if busy === READING}<button class="stop" title={t('Esc')} onclick={stop}>{t('Stop')}</button>{/if}
+    <button disabled={!!busy || !past.length} title={t('Take back the last change that is not saved yet')} onclick={undo}><Undo2Icon size={16} />{t('Undo last change')}</button>
+    <button class="primary" disabled={!!busy || !changes.length} title={t('Check the list of changes, then write them to the photos')} onclick={review}><SaveIcon size={16} />{t('Review and save')}</button>
   </footer>
 </div>
 
 {#if carried}
-  <p class="carried" style:left="{carried.x}px" style:top="{carried.y}px">{carried.paths.length} {carried.paths.length === 1 ? 'photo' : 'photos'}</p>
+  <p class="carried" style:left="{carried.x}px" style:top="{carried.y}px">{count(carried.paths.length)}</p>
 {/if}
-{#if hovering}<p class="hovering">Drop a folder with photos, or track files</p>{/if}
+{#if hovering}<p class="hovering">{t('Drop a folder with photos, or track files')}</p>{/if}
 
 {#if asked}
   {#key asked}<Columns path={asked.path} layout={asked.layout} onclose={asked.answer} onhelp={openHelp} />{/key}
@@ -729,9 +734,9 @@
 
 {#if reviewing}
   <dialog bind:this={dialog} onclose={() => (reviewing = false)}>
-    <h2>Save {changes.length} {changes.length === 1 ? 'photo' : 'photos'}?</h2>
+    <h2>{t('Save {0}?', count(changes.length))}</h2>
     <table>
-      <thead><tr><th>Photo</th><th>Field</th><th>Now</th><th>After saving</th></tr></thead>
+      <thead><tr><th>{t('Photo')}</th><th>{t('Field')}</th><th>{t('Now')}</th><th>{t('After saving')}</th></tr></thead>
       <tbody>
         {#each rows as r (r.photo + r.field)}
           <tr><td>{r.photo}</td><td>{r.field}</td><td>{r.now}</td><td>{r.then}</td></tr>
@@ -740,14 +745,14 @@
     </table>
     {#if removing.length}
       {#if removing.some((p) => p.places.length)}
-        <label><input type="checkbox" bind:checked={withPlaces} /> Remove place names too, such as city and country</label>
+        <label><input type="checkbox" bind:checked={withPlaces} /> {t('Remove place names too, such as city and country')}</label>
       {/if}
-      <p><strong>The kept originals still hold the location.</strong> Delete the files ending in <code>_original</code> before you pass on the folder. Titles, descriptions, keywords and file names are not changed and may name a place.</p>
+      <p><strong>{t('The kept originals still hold the location.')}</strong> {t('Delete the files ending in _original before you pass on the folder. Titles, descriptions, keywords and file names are not changed and may name a place.')}</p>
     {/if}
-    <p>The first original of each file is kept as <code>name_original</code>. An altitude already in a photo stays unless you matched it to a track or took the marker from another photo or a favorite.</p>
+    <p>{t('The first original of each file is kept, with _original added to its name. An altitude already in a photo stays unless you matched it to a track or took the marker from another photo or a favorite.')}</p>
     <div class="actions">
-      <button onclick={() => dialog?.close()}>Cancel</button>
-      <button class="primary" onclick={write}>Save</button>
+      <button onclick={() => dialog?.close()}>{t('Cancel')}</button>
+      <button class="primary" onclick={write}>{t('Save')}</button>
     </div>
   </dialog>
 {/if}
@@ -766,6 +771,8 @@
   header { grid-area: head; }
   footer { grid-area: foot; background: var(--warn); color: var(--warnink); }
   h1 { margin: 0 auto 0 0; font-size: 20px; }
+  header select { min-height: 36px; padding: 0 8px; border: 1px solid var(--muted); border-radius: 6px; background: var(--panel); color: inherit; font: inherit; }
+  header select:focus-visible { outline: 3px solid var(--sel); outline-offset: 2px; }
   footer p { margin: 0 auto 0 0; font-weight: 600; max-height: 4em; overflow: auto; }
   .count { font-variant-numeric: tabular-nums; }
   progress { width: min(320px, 30vw); height: 10px; accent-color: var(--accent); }

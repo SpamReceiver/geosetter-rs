@@ -1,5 +1,6 @@
 <script lang="ts">
   import { findPlace, type Place } from './api';
+  import { i18n, said, t } from './i18n.svelte';
 
   type Props = { onfound: (place: Place) => void };
   let { onfound }: Props = $props();
@@ -45,16 +46,16 @@
     open = searching = true;
     const mine = turn;
     try {
-      const places = await findPlace(text, service, navigator.language);
+      const places = await findPlace(text, service, navigator.language.startsWith(i18n.language) ? navigator.language : i18n.language);
       if (mine !== turn) return;
       // Coordinates are exact, so there is nothing to choose.
       if (places.length === 1 && !places[0].address) {
         close();
         onfound(places[0]);
       } else if (places.length) found = places;
-      else message = 'Nothing found. Check the spelling or leave out details.';
+      else message = t('Nothing found. Check the spelling or leave out details.');
     } catch (e) {
-      if (mine === turn) message = `The search did not work: ${e}.`;
+      if (mine === turn) message = t('The search did not work: {0}.', said(e));
     } finally {
       if (mine === turn) searching = false;
     }
@@ -72,19 +73,19 @@
 
 <!-- Escape is for the whole search, whatever has the focus. -->
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<div class="search" role="search" aria-label="Map" bind:this={root} onkeydown={key}>
+<div class="search" role="search" aria-label={t('Map')} bind:this={root} onkeydown={key}>
   <form onsubmit={search}>
     <input
-      type="search" aria-label="Find a place, address or coordinates" placeholder="Place, address or coordinates"
+      type="search" aria-label={t('Find a place, address or coordinates')} placeholder={t('Place, address or coordinates')}
       autocomplete="off" spellcheck="false" bind:value={text} onfocus={() => (open = true)} oninput={reset}
     />
-    <button class="go" disabled={!text.trim() || searching}>Search</button>
+    <button class="go" disabled={!text.trim() || searching}>{t('Search')}</button>
   </form>
   {#if open}
     <div class="panel">
-      <p class="state" aria-live="polite">{searching ? 'Searching…' : message}</p>
+      <p class="state" aria-live="polite">{searching ? t('Searching…') : message}</p>
       {#if found}
-        <ul aria-label="Places found">
+        <ul aria-label={t('Places found')}>
           {#each found as place, i (i)}
             <li>
               <button onclick={() => { close(); onfound(place); }}>
@@ -93,13 +94,13 @@
             </li>
           {/each}
         </ul>
-        <p>Places © OpenStreetMap contributors</p>
+        <p>{t('Places © OpenStreetMap contributors')}</p>
       {/if}
-      <p>Search sends this text to {host}. Coordinates are not sent.</p>
+      <p>{t('Search sends this text to {0}. Coordinates are not sent.', host)}</p>
       <details>
-        <summary>Search service</summary>
+        <summary>{t('Search service')}</summary>
         <label>
-          Address of a Nominatim server
+          {t('Address of a Nominatim server')}
           <input type="url" value={service} placeholder={USUAL} spellcheck="false" onchange={(e) => { setService(e.currentTarget.value); e.currentTarget.value = service; }} />
         </label>
       </details>

@@ -3,6 +3,7 @@
   import { onMount } from 'svelte';
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { viewedName, viewedPhoto } from './api';
+  import { said, t } from './i18n.svelte';
 
   /** Screen pixels per pixel of the photo. */
   const MOST = 8;
@@ -13,7 +14,7 @@
 
   let name = $state('');
   let src = $state('');
-  let note = $state('Loading…');
+  let note = $state(t('Loading…'));
   let photo = $state.raw({ width: 0, height: 0 });
   let width = $state(0);
   let height = $state(0);
@@ -104,10 +105,10 @@
     try {
       name = await viewedName();
       const jpeg = await viewedPhoto();
-      if (!jpeg.byteLength) note = 'This photo contains no picture that can be shown.';
+      if (!jpeg.byteLength) note = t('This photo contains no picture that can be shown.');
       else src = URL.createObjectURL(new Blob([jpeg], { type: 'image/jpeg' }));
     } catch (e) {
-      note = String(e);
+      note = said(e);
     }
   });
 
@@ -129,7 +130,7 @@
   {#if src}
     <img
       {src} alt={name} draggable="false" onload={loaded}
-      onerror={() => { src = ''; note = 'This photo cannot be shown.'; }}
+      onerror={() => { src = ''; note = t('This photo cannot be shown.'); }}
       style:width="{shown.width}px" style:height="{shown.height}px"
       style:left="{(width - shown.width) / 2 + at.x}px" style:top="{(height - shown.height) / 2 + at.y}px"
     />
@@ -138,12 +139,12 @@
 </main>
 
 {#if photo.width}
-  <div class="bar" role="toolbar" aria-label="Zoom">
-    <button title="Zoom out (−)" aria-label="Zoom out" disabled={scale <= least} onclick={() => zoom(scale / STEP)}>−</button>
+  <div class="bar" role="toolbar" aria-label={t('Zoom')}>
+    <button title={t('Zoom out (−)')} aria-label={t('Zoom out')} disabled={scale <= least} onclick={() => zoom(scale / STEP)}>−</button>
     <output>{Math.round(scale * density * 100)}%</output>
-    <button title="Zoom in (+)" aria-label="Zoom in" disabled={scale >= most} onclick={() => zoom(scale * STEP)}>+</button>
-    <button title="Whole photo (0)" aria-pressed={chosen === null} onclick={toFit}>Fit</button>
-    <button title="One screen pixel per photo pixel (1)" onclick={() => zoom(1 / density)}>Actual size</button>
+    <button title={t('Zoom in (+)')} aria-label={t('Zoom in')} disabled={scale >= most} onclick={() => zoom(scale * STEP)}>+</button>
+    <button title={t('Whole photo (0)')} aria-pressed={chosen === null} onclick={toFit}>{t('Fit')}</button>
+    <button title={t('One screen pixel per photo pixel (1)')} onclick={() => zoom(1 / density)}>{t('Actual size')}</button>
   </div>
 {/if}
 

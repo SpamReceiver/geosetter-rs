@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from './i18n.svelte';
   let { value = $bindable() }: { value: string } = $props();
 
   const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -7,12 +8,12 @@
 </script>
 
 <select bind:value>
-  <option value="" disabled>Choose…</option>
-  <option value={here}>This computer: {here}</option>
-  <optgroup label="Fixed offset">
+  <option value="" disabled>{t('Choose…')}</option>
+  <option value={here}>{t('This computer: {0}', here)}</option>
+  <optgroup label={t('Fixed offset')}>
     {#each offsets as o (o)}<option value={o}>UTC{o}</option>{/each}
   </optgroup>
-  <optgroup label="Places, summer time by date">
+  <optgroup label={t('Places, summer time by date')}>
     {#each places as p (p)}{#if p !== here}<option value={p}>{p}</option>{/if}{/each}
   </optgroup>
 </select>

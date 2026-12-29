@@ -2,6 +2,7 @@
   import { onMount, untrack } from 'svelte';
   import { loadTrack, type Columns, type Layout } from './api';
   import Zone from './Zone.svelte';
+  import { said, t } from './i18n.svelte';
 
   type Props = {
     path: string;
@@ -44,7 +45,7 @@
   let zoned = $derived(/:\d\d(\.\d+)?\s*(Z|[+-]\d\d(:?\d\d)?)$/i.test(example));
   let ready = $derived(!!time && !!lat && !!lon && (zoned || !!zone));
 
-  const roles = $derived([[time, 'Time'], [lat, 'Latitude'], [lon, 'Longitude'], [ele, 'Altitude']]);
+  const roles = $derived([[time, t('Time')], [lat, t('Latitude')], [lon, t('Longitude')], [ele, t('Altitude')]]);
   const role = (name: string) => roles.filter(([n]) => n && n === name).map(([, r]) => r).join(', ');
 
   onMount(() => dialog.showModal());
@@ -56,7 +57,7 @@
     try {
       await loadTrack([path], { [path]: columns });
     } catch (e) {
-      wrong = String(e);
+      wrong = said(e);
       return;
     } finally {
       checking = false;
@@ -73,8 +74,8 @@
 
 <dialog bind:this={dialog} onclose={() => onclose(result)} aria-labelledby="columns-title">
   <form onsubmit={use} onchange={() => (wrong = '')}>
-    <h2 id="columns-title">Columns of {path.split(/[\\/]/).at(-1)}</h2>
-    <p>The app could not tell what each column of this file holds, or its times have no time zone.</p>
+    <h2 id="columns-title">{t('Columns of {0}', path.split(/[\\/]/).at(-1)!)}</h2>
+    <p>{t('The app could not tell what each column of this file holds, or its times have no time zone.')}</p>
     <div class="scroll">
       <table>
         <thead>
@@ -86,17 +87,17 @@
       </table>
     </div>
     <div class="fields">
-      <label>Time column<select bind:value={time}><option value="" disabled>Choose…</option>{@render options()}</select></label>
-      <label>Latitude column<select bind:value={lat}><option value="" disabled>Choose…</option>{@render options()}</select></label>
-      <label>Longitude column<select bind:value={lon}><option value="" disabled>Choose…</option>{@render options()}</select></label>
-      <label>Altitude column<select bind:value={ele}><option value="">None</option>{@render options()}</select></label>
-      {#if time && !zoned}<label class="wide">Time zone of the track<Zone bind:value={zone} /></label>{/if}
+      <label>{t('Time column')}<select bind:value={time}><option value="" disabled>{t('Choose…')}</option>{@render options()}</select></label>
+      <label>{t('Latitude column')}<select bind:value={lat}><option value="" disabled>{t('Choose…')}</option>{@render options()}</select></label>
+      <label>{t('Longitude column')}<select bind:value={lon}><option value="" disabled>{t('Choose…')}</option>{@render options()}</select></label>
+      <label>{t('Altitude column')}<select bind:value={ele}><option value="">{t('None')}</option>{@render options()}</select></label>
+      {#if time && !zoned}<label class="wide">{t('Time zone of the track')}<Zone bind:value={zone} /></label>{/if}
     </div>
     <p class="wrong" aria-live="polite">{wrong}</p>
     <div class="actions">
-      <button type="button" class="help" title="F1" onclick={onhelp}>Help</button>
-      <button type="button" onclick={() => dialog.close()}>Cancel</button>
-      <button class="primary" disabled={!ready || checking}>Use these columns</button>
+      <button type="button" class="help" title="F1" onclick={onhelp}>{t('Help')}</button>
+      <button type="button" onclick={() => dialog.close()}>{t('Cancel')}</button>
+      <button class="primary" disabled={!ready || checking}>{t('Use these columns')}</button>
     </div>
   </form>
 </dialog>

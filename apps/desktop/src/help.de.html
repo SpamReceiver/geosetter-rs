@@ -1,0 +1,305 @@
+<!-- Die deutsche Hilfe. Regeln: siehe help.html. -->
+
+<section id="start" title="Erste Schritte">
+  <p>geosetter-rs hält fest, wo Ihre Fotos aufgenommen wurden.</p>
+  <ol>
+    <li>Wählen Sie <b>Ordner öffnen</b>. Die Fotos erscheinen in der Liste. Unterordner werden nicht einbezogen. Wenn das zu lange dauert, wählen Sie <b>Stoppen</b>.</li>
+    <li>Klicken Sie auf der Karte dorthin, wo ein Foto aufgenommen wurde. Ein roter Marker erscheint.</li>
+    <li>Wählen Sie ein oder mehrere Fotos in der Liste aus.</li>
+    <li>Wählen Sie <b>… Fotos zuweisen</b>. Die Fotos kommen zum Marker, aber es wird noch nichts geschrieben. Sie können <a href="#move">die Fotos auch auf die Karte ziehen</a>.</li>
+    <li>Wählen Sie <b>Prüfen und speichern</b>, prüfen Sie die Liste und wählen Sie <b>Speichern</b>.</li>
+  </ol>
+  <p>Sie können einen Ordner auch aus Ihrem Dateimanager auf das Fenster ziehen, um ihn zu öffnen.</p>
+  <p>Wenn Sie einen GPS-Track aufgezeichnet haben, kann die App die Fotos anhand ihrer Aufnahmezeit platzieren. Siehe <a href="#track">Fotos mit einem Track abgleichen</a>.</p>
+  <p>Beim nächsten Start öffnet die App den letzten Ordner. Siehe <a href="#restart">Nach einem Neustart</a>.</p>
+  <p>Drücken Sie überall <kbd>F1</kbd>, um die Hilfe zu dem zu öffnen, was Sie gerade tun.</p>
+  <p>Wie Sie die Sprache ändern, steht unter <a href="#language">Sprache</a>.</p>
+</section>
+
+<section id="list" title="Fotoliste">
+  <ul>
+    <li>Klicken Sie auf ein Foto, um es auszuwählen. Mit gedrückter <kbd>Strg</kbd>- oder <kbd>Cmd</kbd>-Taste fügen Sie einzelne Fotos hinzu oder nehmen sie heraus.</li>
+    <li>Für einen Bereich klicken Sie auf das erste Foto und dann mit gedrückter <kbd>Umschalt</kbd>-Taste auf das letzte. Halten Sie zusätzlich <kbd>Strg</kbd> oder <kbd>Cmd</kbd>, um die bisherige Auswahl zu behalten.</li>
+    <li><b>Nur ohne Standort</b> blendet Fotos aus, die schon eine Position haben. Ausgewählte Fotos bleiben in der Liste, und die Karte zeigt weiterhin alle Fotos.</li>
+    <li>Ein Klick auf ein Foto auf der Karte wählt es aus und blättert die Liste dorthin. Mit <kbd>Strg</kbd>, <kbd>Cmd</kbd> oder <kbd>Umschalt</kbd> fügen Sie einzelne Fotos hinzu oder nehmen sie heraus.</li>
+    <li>Ziehen Sie den Balken zwischen Liste und Karte, um ihre Größe zu ändern. Ein Doppelklick setzt sie zurück.</li>
+  </ul>
+  <h3>Große Ordner</h3>
+  <p>Während die Fotos gelesen werden, ist die App gesperrt, und die Leiste unten zeigt den Fortschritt. Wählen Sie <b>Stoppen</b> oder drücken Sie <kbd>Esc</kbd>, um mit den bisher gelesenen Fotos zu arbeiten. Oben in der Liste steht dann, wie viele der Fotos da sind, und <b>Die übrigen … lesen</b> macht weiter. Änderungen, die Sie nicht gespeichert haben, bleiben.</p>
+  <h3>Hinweise unter einem Foto</h3>
+  <dl>
+    <dt><b>Ohne Position</b></dt><dd>Das Foto hat keine Position.</dd>
+    <dt><b>Geändert</b></dt><dd>Es gibt Änderungen, die Sie nicht gespeichert haben.</dd>
+    <dt><b>Nicht lesbar</b></dt><dd>Die Datei konnte nicht gelesen werden. Zeigen Sie mit der Maus auf den Hinweis, um den Grund zu sehen.</dd>
+  </dl>
+</section>
+
+<section id="map" title="Karte und Marker">
+  <p>Der rote Marker ist die Position, die <b>… Fotos zuweisen</b> den ausgewählten Fotos gibt. Klicken Sie auf die Karte, um ihn zu setzen, oder ziehen Sie ihn.</p>
+  <p>Die Schaltflächen über der Karte sind in Gruppen geordnet. Halten Sie die Maus über eine Schaltfläche, um zu sehen, was sie tut. In einem schmalen Fenster zeigen die meisten nur ihr Symbol.</p>
+  <h3>Marker und Fotostandort</h3>
+  <dl>
+    <dt><b>… Fotos zuweisen</b></dt><dd>Setzt die ausgewählten Fotos auf den roten Marker.</dd>
+    <dt><b>Standort entfernen</b></dt><dd>Nimmt den Standort aus den ausgewählten Fotos. Siehe <a href="#remove">Den Standort entfernen</a>.</dd>
+    <dt><b>Marker vom Foto</b></dt><dd>Setzt den Marker dorthin, wo das zuletzt ausgewählte Foto aufgenommen wurde. So übertragen Sie eine Position samt Höhe auf andere Fotos.</dd>
+    <dt><b>Marker zurück</b> und <b>Marker vor</b></dt><dd>Bewegen den roten Marker durch die Positionen, die er seit dem Start der App hatte. Sie wechseln nicht zu einem anderen Foto.</dd>
+    <dt><b>Favoriten</b></dt><dd>Öffnet Ihre Liste benannter Orte. Siehe <a href="#favorites">Favoriten</a>.</dd>
+  </dl>
+  <h3>Blickrichtung</h3>
+  <p><b>Richtung setzen</b> hält fest, worauf die ausgewählten Fotos gerichtet sind. Siehe <a href="#direction">Blickrichtung der Kamera</a>.</p>
+  <h3>Schnellzoom</h3>
+  <p><b>Alle zeigen</b> zeigt alle Fotos mit Position, <b>Auswahl zeigen</b> nur die ausgewählten. Solange der Schalter <b>Foto folgen</b> an ist, bewegt sich die Karte zu jedem Foto, das Sie in der Liste auswählen, ohne zu zoomen.</p>
+  <h3>Ein- oder ausblenden</h3>
+  <p>Das sind Schalter: Sie ändern, was Sie sehen, aber nie Ihre Fotos.</p>
+  <dl>
+    <dt><b>Marker</b></dt><dd>Der rote Marker. Solange er ausgeblendet ist, können Sie ihn nicht zuweisen.</dd>
+    <dt><b>Fotopositionen</b></dt><dd>Die Fotos auf der Karte.</dd>
+    <dt><b>Gewählte Richtung</b></dt><dd>Was das zuletzt ausgewählte Foto abdeckt, in Pink.</dd>
+    <dt><b>Andere Richtungen</b></dt><dd>Was die anderen Fotos abdecken, in Blau. Benötigt <b>Fotopositionen</b>.</dd>
+    <dt><b>Vorschau</b> und <b>Metadaten</b></dt><dd>Die Bereiche neben der Karte. Siehe <a href="#areas">Vorschau und Metadaten</a>.</dd>
+  </dl>
+  <h3>Karte</h3>
+  <p>Der Kartenhintergrund braucht eine Internetverbindung. Ohne sie sehen Sie weiterhin Fotos, Marker und Tracks. Wie Sie das Aussehen der Karte ändern, steht unter <a href="#style">Kartenstil</a>.</p>
+</section>
+
+<section id="move" title="Fotos mit der Maus verschieben">
+  <p>Sie können Fotos auch ohne den roten Marker platzieren.</p>
+  <ul>
+    <li>Ziehen Sie ein Foto aus der Liste auf die Karte und legen Sie es dort ab, wo es aufgenommen wurde. Wenn Sie eines von mehreren ausgewählten Fotos ziehen, kommen alle dorthin. Mit <kbd>Esc</kbd> brechen Sie ab, ohne sie zu verschieben.</li>
+    <li>Ziehen Sie ein Foto, das schon auf der Karte ist, um es zu verschieben. Die App fragt vorher, damit ein Ausrutscher mit der Maus nicht schadet. Nur dieses Foto wird verschoben, auch wenn mehrere ausgewählt sind.</li>
+  </ul>
+  <p>Geschrieben wird erst, wenn Sie <b>Prüfen und speichern</b> wählen, und <b>Letzte Änderung rückgängig</b> nimmt das Verschieben zurück. Eine Höhe, die im Foto steht, bleibt.</p>
+  <p>Ohne Maus verwenden Sie den roten Marker und <b>… Fotos zuweisen</b>. Siehe <a href="#map">Karte und Marker</a>.</p>
+</section>
+
+<section id="style" title="Kartenstil">
+  <p><b>Kartenstil</b> über der Karte ändert ihren Hintergrund, auch in dem Fenster, das Fotos mit einem Track abgleicht. Wählen Sie eine Karte und dann <b>Diese Karte verwenden</b>. Die Wahl bleibt gespeichert.</p>
+  <p>Die Liste bietet Straßenkarten in mehreren Farben, eine topografische Karte mit Höhenlinien und Satellitenbilder. Die Satellitenbilder zeigen etwa 10 m pro Pixel und werden deshalb unscharf, wenn Sie weit hineinzoomen. Ihr Anbieter erlaubt nur die nicht kommerzielle Nutzung.</p>
+  <h3>Eine eigene Karte verwenden</h3>
+  <ol>
+    <li>Wählen Sie <b>Eigene Karte</b>.</li>
+    <li>Geben Sie die <b>Adresse des Stils oder der Kacheln</b> ein. Sie beginnt mit <code>https://</code>. Ein MapLibre-Stil ist meist eine JSON-Datei. Kacheln sind Bilder, und ihre Adresse enthält <code>{z}</code>, <code>{x}</code> und <code>{y}</code>.</li>
+    <li>Geben Sie bei Kacheln die <b>Quellenangabe auf der Karte</b> ein, die der Anbieter verlangt. Stile bringen sie meist mit.</li>
+  </ol>
+  <ul>
+    <li>Wenn der Anbieter einen Schlüssel braucht, besorgen Sie sich dort einen und setzen Sie ihn in die Adresse. Die App speichert die Adresse unverschlüsselt auf diesem Computer und sendet sie nur an den Anbieter.</li>
+    <li>Prüfen Sie, ob der Anbieter die Nutzung in einer Desktop-App erlaubt. Die Standardkacheln von openstreetmap.org werden nicht angeboten, weil ihre Regeln eine Kennung verlangen, die diese App nicht sendet.</li>
+    <li>Der Anbieter sieht, welchen Teil der Karte Sie betrachten. Ihre Fotos werden nicht gesendet.</li>
+  </ul>
+</section>
+
+<section id="favorites" title="Favoriten">
+  <p>Speichern Sie Orte, an denen Sie oft fotografieren, und verwenden Sie sie in jedem Ordner wieder.</p>
+  <ol>
+    <li>Setzen Sie den roten Marker oder wählen Sie <b>Marker vom Foto</b>.</li>
+    <li>Wählen Sie <b>Favoriten</b> über der Karte, geben Sie einen Namen ein und wählen Sie <b>Marker speichern</b>.</li>
+    <li>Klicken Sie später auf den Namen in der Liste. Der Marker und die Karte bewegen sich dorthin.</li>
+    <li>Wählen Sie Fotos aus und dann <b>… Fotos zuweisen</b>.</li>
+  </ol>
+  <ul>
+    <li><b>Umbenennen</b> und <b>Löschen</b> ändern nur die Liste. Fotos, die Sie mit einem Favoriten platziert haben, behalten ihre Position.</li>
+    <li>Um einen Favoriten zu verschieben, speichern Sie den Marker noch einmal unter demselben Namen.</li>
+    <li>Wenn der Marker von einem Foto mit Höhe stammt, behält der Favorit sie und gibt sie den Fotos, denen Sie ihn zuweisen.</li>
+    <li>Favoriten werden nur auf diesem Computer gespeichert.</li>
+  </ul>
+</section>
+
+<section id="search" title="Auf der Karte suchen">
+  <p>Geben Sie einen Ort, eine Adresse oder Koordinaten in das Feld auf der Karte ein und wählen Sie <b>Suchen</b>. Wählen Sie ein Ergebnis: Die Karte bewegt sich dorthin, und der rote Marker wird gesetzt. Kein Foto ändert sich, bevor Sie <b>… Fotos zuweisen</b> wählen. <b>Marker zurück</b> bringt die frühere Position des Markers zurück.</p>
+  <h3>Koordinaten</h3>
+  <p>Der Breitengrad kommt zuerst, außer wenn Sie N, S, E oder W schreiben. All das funktioniert:</p>
+  <ul>
+    <li><code>50.2083, 7.5</code> oder <code>50,2083 7,5</code></li>
+    <li><code>50°12'30" N 7°30' E</code></li>
+  </ul>
+  <h3>Was gesendet wird</h3>
+  <ul>
+    <li>Orte und Adressen werden bei nominatim.openstreetmap.org nachgeschlagen, einem Dienst der OpenStreetMap Foundation. Er erhält den eingegebenen Text sowie Namen und Version dieser App und sieht Ihre Internetadresse, wie jede Website. Über Ihre Fotos wird nichts gesendet.</li>
+    <li>Der Text wird nur gesendet, wenn Sie <b>Suchen</b> wählen oder <kbd>Eingabe</kbd> drücken, nicht während Sie tippen.</li>
+    <li>Koordinaten werden auf Ihrem Computer ausgewertet und nicht gesendet. Der Kartenhintergrund wird trotzdem für den Ort geladen, den Sie betrachten.</li>
+    <li>Um einen anderen Server mit Nominatim zu verwenden, öffnen Sie <b>Suchdienst</b> unter dem Feld und geben Sie seine Adresse unter <b>Adresse eines Nominatim-Servers</b> ein. Leeren Sie das Feld, um zum üblichen zurückzukehren.</li>
+  </ul>
+</section>
+
+<section id="track" title="Fotos mit einem Track abgleichen">
+  <p>Wenn Sie einen GPS-Logger oder ein Telefon dabeihatten, das Ihren Weg aufgezeichnet hat, lassen sich die Fotos anhand ihrer Aufnahmezeit platzieren.</p>
+  <ol>
+    <li>Wählen Sie die Fotos aus, oder keines, um alle zu verwenden.</li>
+    <li>Wählen Sie oben <b>… mit Track abgleichen</b> und dann eine oder mehrere GPX-, KML-, GeoJSON- oder CSV-Dateien. Oder ziehen Sie die Dateien aus Ihrem Dateimanager auf das Fenster.</li>
+    <li>Wählen Sie die <b>Zeitzone der Kamera</b>, wenn die App danach fragt. Sie fragt nur, wenn Fotos keine enthalten.</li>
+    <li>Prüfen Sie auf der Karte, ob die Fotos dort liegen, wo Sie sie aufgenommen haben.</li>
+    <li>Wählen Sie <b>… Positionen setzen</b> und dann im Hauptfenster <b>Prüfen und speichern</b>.</li>
+  </ol>
+  <h3>Wenn die Kamerauhr falsch ging</h3>
+  <ul>
+    <li>Bewegen Sie den Regler, oder wählen Sie <b>−1 min</b> und <b>+1 min</b>, bis die Fotos richtig liegen. <b>Zurücksetzen</b> entfernt die Korrektur.</li>
+    <li>Oder wählen Sie <b>Referenzfoto verwenden</b>. Suchen Sie es unter <b>Referenzfoto</b> aus. Klicken Sie dann dort auf den Track, wo es aufgenommen wurde, oder geben Sie die Zeit, die eine Uhr im Foto zeigt, unter <b>Richtige Zeit, in der Zeitzone der Kamera</b> ein und wählen Sie <b>Diese Zeit verwenden</b>. <b>Referenz abbrechen</b> führt zurück.</li>
+  </ul>
+  <h3>Welche Fotos platziert werden</h3>
+  <ul>
+    <li>Fotos außerhalb des Tracks oder in einer langen Lücke bleiben, wie sie sind. <b>Lücken im Track füllen bis</b> legt fest, wie lang eine Lücke sein darf.</li>
+    <li>Fotos, die schon eine Position haben, behalten sie, außer wenn Sie <b>Vorhandene Position von … ersetzen</b> ankreuzen.</li>
+    <li>Position und Höhe werden geschrieben. Die Aufnahmezeit im Foto wird nicht korrigiert. Siehe dafür <a href="#times">Die Aufnahmezeiten korrigieren</a>.</li>
+  </ul>
+  <h3>Trackdateien</h3>
+  <ul>
+    <li>Trackpunkte brauchen eine Zeit. In einer KML-Datei werden nur Tracks mit Zeiten verwendet.</li>
+    <li>CSV-Dateien brauchen eine erste Zeile, die die Spalten benennt.</li>
+  </ul>
+  <h3>Spalten einer CSV-Datei</h3>
+  <p>Übliche englische und deutsche Spaltennamen werden erkannt. Sonst zeigt die App die ersten Zeilen der Datei und fragt:</p>
+  <ul>
+    <li>Wählen Sie die <b>Zeitspalte</b>, die <b>Breitengradspalte</b> und die <b>Längengradspalte</b> sowie die <b>Höhenspalte</b>, wenn es eine gibt. Wählen Sie dann <b>Diese Spalten verwenden</b>.</li>
+    <li>Wenn die Zeiten in der Datei keine Zeitzone haben, wählen Sie die <b>Zeitzone des Tracks</b>. Viele Logger zeichnen in UTC auf; wählen Sie für sie UTC+00:00. Die App rät die Zeitzone nie.</li>
+    <li>Datum und Uhrzeit müssen in einer Spalte stehen, wie <code>2026-05-31 14:30:00</code>, <code>2026/05/31 14:30:00</code> oder <code>31.05.2026 14:30:00</code>. Positionen müssen Dezimalgrade sein.</li>
+    <li>Ihre Wahl wird auf diesem Computer gespeichert und für die nächste Datei mit denselben Spalten vorgeschlagen.</li>
+  </ul>
+</section>
+
+<section id="times" title="Die Aufnahmezeiten korrigieren">
+  <p>Wenn die Kamerauhr falsch ging, können Sie die Zeiten vieler Fotos auf einmal korrigieren.</p>
+  <ol>
+    <li>Wählen Sie die Fotos aus, oder keines, um alle zu korrigieren.</li>
+    <li>Wählen Sie oben <b>Zeiten korrigieren</b>.</li>
+    <li>Wählen Sie, was falsch war. Die Liste zeigt die Zeit jedes Fotos jetzt und nach der Änderung.</li>
+    <li>Wählen Sie <b>Zeiten ändern</b> und dann <b>Prüfen und speichern</b>. Bis Sie speichern, nimmt <b>Letzte Änderung rückgängig</b> es zurück.</li>
+  </ol>
+  <dl>
+    <dt><b>Die Kamerauhr ging falsch</b></dt><dd>Alle Zeiten verschieben sich um denselben Betrag. Wählen Sie unter <b>Zeiten verschieben auf</b> später oder früher und geben Sie <b>Tage</b>, <b>Stunden</b>, <b>Minuten</b> und <b>Sekunden</b> ein. Oder verwenden Sie ein Foto, das eine Uhr zeigt: Wählen Sie es zuletzt aus und geben Sie die Zeit, die sie zeigt, unter <b>Oder die richtige Zeit von … eingeben</b> ein.</dd>
+    <dt><b>Die Kamera zeigte die Zeit eines anderen Ortes</b></dt><dd>Zum Beispiel war sie noch auf die Zeit zu Hause eingestellt. Wählen Sie die <b>Zeitzone, auf die die Kamera eingestellt war</b>, und die <b>Zeitzone des Aufnahmeortes</b>. Die Zeiten werden umgerechnet, mit Sommerzeit nach Datum, und die neue Zeitzone wird gespeichert. Fotos, die eine Zeitzone enthalten, werden aus dieser umgerechnet.</dd>
+    <dt><b>Die Zeit stimmt, aber die Zeitzone fehlt oder ist falsch</b></dt><dd>Nur die Zeitzone wird gespeichert. Der <a href="#track">Abgleich mit einem Track</a> fragt dann nicht mehr danach.</dd>
+  </dl>
+  <ul>
+    <li>Bereits gesetzte Positionen ändern sich nicht. Um die Fotos nach den neuen Zeiten zu platzieren, <a href="#track">gleichen Sie sie noch einmal mit einem Track ab</a>.</li>
+    <li>Wenn Sie zuerst mit einem Track abgleichen, finden Sie dort den Fehler der Uhr mit dem Regler. Das korrigiert die Positionen, nicht die Zeiten in den Fotos.</li>
+    <li>Kopien der Aufnahmezeit im Foto ändern sich mit. Bei RAW-Fotos kommt die neue Zeit in die XMP-Datei daneben.</li>
+  </ul>
+</section>
+
+<section id="direction" title="Blickrichtung der Kamera">
+  <p>Sie können festhalten, worauf ein Foto gerichtet ist, und nicht nur, wo es aufgenommen wurde.</p>
+  <ol>
+    <li>Wählen Sie Fotos aus, die eine Position haben.</li>
+    <li>Wählen Sie <b>Richtung setzen</b>.</li>
+    <li>Klicken Sie an, was Sie fotografiert haben. Jedes Foto bekommt seinen eigenen Winkel zu diesem Punkt. Mit <kbd>Esc</kbd> brechen Sie ab, ohne sie zu setzen.</li>
+  </ol>
+  <ul>
+    <li>Ziehen Sie den runden Blickpunkt, um die Richtung zu korrigieren. Halten Sie <kbd>Alt</kbd>, um den Winkel beizubehalten und nur die Entfernung zu ändern.</li>
+    <li>Wenn Sie ein Foto verschieben, das einen Blickpunkt hat, folgt seine Richtung. Eine Richtung ohne Blickpunkt, wie Telefone sie speichern, bleibt, wie sie ist.</li>
+    <li>Der Schalter <b>Gewählte Richtung</b> blendet in Pink ein oder aus, was das zuletzt ausgewählte Foto abdeckt. <b>Andere Richtungen</b> tut dasselbe in Blau für die anderen Fotos.</li>
+    <li>Die Breite richtet sich nach der Brennweite. Wenn sie unbekannt ist, wird ein 50-mm-Objektiv angenommen.</li>
+  </ul>
+</section>
+
+<section id="remove" title="Den Standort entfernen">
+  <p>Sie können den Standort aus Fotos herausnehmen, zum Beispiel bevor Sie sie weitergeben.</p>
+  <ol>
+    <li>Wählen Sie die Fotos aus.</li>
+    <li>Wählen Sie <b>Standort entfernen</b> über der Karte. Es wird noch nichts geschrieben, und <b>Letzte Änderung rückgängig</b> nimmt es zurück.</li>
+    <li>Wählen Sie <b>Prüfen und speichern</b>. Die Liste zeigt, was entfernt wird. Um Stadt, Land und andere Ortsnamen zu behalten, nehmen Sie das Häkchen bei <b>Auch Ortsnamen wie Stadt und Land entfernen</b> weg.</li>
+    <li>Wählen Sie <b>Speichern</b>. Die Meldung unten nennt Dateien, die den Standort noch enthalten.</li>
+  </ol>
+  <p>Position, Höhe, Richtung und alle anderen GPS-Daten werden entfernt. Wenn Sie vor dem Speichern eine Position zuweisen, bekommt das Foto nur diese.</p>
+  <h3>Wo der Standort bleiben kann</h3>
+  <ul>
+    <li>Das aufbewahrte Original enthält ihn weiterhin. Löschen Sie die Dateien, die auf <code>_original</code> enden, bevor Sie den Ordner weitergeben. Danach können Sie nicht mehr zum Original zurück.</li>
+    <li>RAW-Dateien werden nie beschrieben, deshalb bleibt ein Standort, den die Kamera darin gespeichert hat. Nur der in der XMP-Datei daneben wird entfernt.</li>
+    <li>XMP-Dateien, die andere Programme neben ein JPEG- oder TIFF-Foto legen, werden nicht geändert.</li>
+    <li>Manche Kameras speichern Ortsnamen in einem Teil der Datei, den die App nicht ändern kann.</li>
+    <li>Titel, Beschreibungen, Stichwörter und Dateinamen werden weder geändert noch geprüft. Sie können einen Ort nennen, und das Bild selbst kann ihn zeigen.</li>
+  </ul>
+</section>
+
+<section id="areas" title="Vorschau und Metadaten">
+  <p>Zwei Bereiche zeigen das zuletzt ausgewählte Foto. Die Schalter <b>Vorschau</b> und <b>Metadaten</b> über der Karte blenden sie ein oder aus.</p>
+  <ul>
+    <li>Die Schaltflächen im Titel jedes Bereichs tun Folgendes: <b>Unter die Karte verschieben</b>, <b>Rechts neben die Karte verschieben</b>, <b>Die beiden Bereiche tauschen</b> und <b>Ausblenden</b>.</li>
+    <li>Ziehen Sie den Rand eines Bereichs, um seine Größe zu ändern. Ein Doppelklick auf den Rand setzt sie zurück. Die Anordnung bleibt gespeichert.</li>
+    <li><b>Felder</b> bestimmt, welche Metadaten Sie sehen. Ein Stift kennzeichnet die Felder, die Sie bearbeiten können.</li>
+    <li>RAW- und TIFF-Dateien zeigen die Vorschau, die die Kamera darin gespeichert hat, wenn es eine gibt.</li>
+  </ul>
+  <h3>In ein Foto hineinzoomen</h3>
+  <p>Doppelklicken Sie auf die Vorschau, um das Foto in einem eigenen Fenster zu öffnen, das Sie auf einen zweiten Bildschirm verschieben können. Ein Doppelklick auf die Vorschau eines anderen Fotos zeigt dieses im selben Fenster.</p>
+  <ul>
+    <li>Drehen Sie das Mausrad, um auf die Stelle unter dem Mauszeiger zu zoomen. Ziehen Sie das Foto, um es zu verschieben.</li>
+    <li>Unten im Fenster zoomen <b>−</b> und <b>+</b>, <b>Einpassen</b> zeigt das ganze Foto und <b>Originalgröße</b> zeigt es mit 100 %. Dabei belegt jeder Pixel des Fotos einen Pixel des Bildschirms. Ein Doppelklick auf das Foto wechselt zwischen dieser Größe und dem ganzen Foto.</li>
+    <li>Tasten: <kbd>+</kbd> und <kbd>-</kbd> zoomen, <kbd>0</kbd> passt das Foto ein, <kbd>1</kbd> zeigt die Originalgröße, die Pfeiltasten verschieben das Foto und <kbd>Esc</kbd> schließt das Fenster.</li>
+    <li>JPEG- und TIFF-Fotos zeigen jede Einzelheit. RAW-Fotos zeigen das größte Bild, das die Kamera darin gespeichert hat. Es kann kleiner sein als das Foto selbst.</li>
+    <li>Sie können Änderungen speichern, während das Fenster offen ist.</li>
+  </ul>
+  <h3>Metadaten bearbeiten</h3>
+  <p>Sie können <b>Aufgenommen</b>, <b>Titel</b>, <b>Beschreibung</b>, <b>Stichwörter</b>, <b>Urheber</b> und <b>Copyright</b> bearbeiten. Wenn eines fehlt, kreuzen Sie es unter <b>Felder</b> an.</p>
+  <ol>
+    <li>Doppelklicken Sie auf den Text oder klicken Sie auf den Stift daneben.</li>
+    <li>Geben Sie den neuen Text ein. Drücken Sie <kbd>Eingabe</kbd> oder klicken Sie woandershin, um ihn zu behalten, oder <kbd>Esc</kbd>, um ihn zu verwerfen. Ein leerer Text entfernt das Feld.</li>
+    <li>Wählen Sie <b>Prüfen und speichern</b>. Bis dahin wird nichts geschrieben, und <b>Letzte Änderung rückgängig</b> nimmt die Bearbeitung zurück.</li>
+  </ol>
+  <ul>
+    <li>Eine Bearbeitung ändert nur das angezeigte Foto, auch wenn mehrere ausgewählt sind.</li>
+    <li>Trennen Sie Stichwörter mit Kommas, oder mit Semikolons, wenn ein Stichwort ein Komma enthält. Trennen Sie mehrere Urheber mit Semikolons. In einer Beschreibung beginnt <kbd>Umschalt</kbd>+<kbd>Eingabe</kbd> eine neue Zeile.</li>
+    <li><b>Aufgenommen</b> ist die Ortszeit der Aufnahme, wie <code>2026:05:31 14:30:00</code>. Sie kann nicht entfernt werden. Die Zeitzone im Foto bleibt. Um viele Fotos auf einmal oder die Zeitzone zu korrigieren, siehe <a href="#times">Die Aufnahmezeiten korrigieren</a>. Der <a href="#track">Abgleich mit einem Track</a> verwendet die neue Zeit sofort, aber eine bereits gesetzte Position ändert sich nicht.</li>
+    <li>Andere Kopien des Textes im Foto ändern sich mit. Stichworthierarchien anderer Programme nicht.</li>
+    <li>Bei RAW-Fotos kommt der Text in die XMP-Datei daneben. Ein Text, der in der RAW-Datei selbst steht, kann ersetzt, aber nicht entfernt werden.</li>
+  </ul>
+</section>
+
+<section id="restart" title="Nach einem Neustart">
+  <p>Die App startet so, wie Sie sie verlassen haben. Sie merkt sich:</p>
+  <ul>
+    <li>den letzten Ordner, dessen Fotos sie neu liest, auch neu hinzugekommene; wenn das zu lange dauert, wählen Sie <b>Stoppen</b></li>
+    <li>ob <b>Nur ohne Standort</b> an ist</li>
+    <li>ob <b>Fotopositionen</b>, <b>Gewählte Richtung</b>, <b>Andere Richtungen</b>, <b>Favoriten</b> und <b>Foto folgen</b> an sind</li>
+    <li>Größe und Platz des Hauptfensters und des Fotofensters, der Liste und der Bereiche neben der Karte</li>
+  </ul>
+  <p>Ausgewählte Fotos, der rote Marker und nicht gespeicherte Änderungen bleiben nicht erhalten. Die App fragt nach, bevor Sie sie mit ungespeicherten Änderungen beenden.</p>
+  <p>Wenn der letzte Ordner verschoben wurde oder sein Laufwerk nicht angeschlossen ist, startet die App ohne Fotos und sagt das unten. Wählen Sie <b>Ordner öffnen</b>, um einen Ordner auszusuchen. Bis Sie einen anderen öffnen, versucht die App es bei jedem Start wieder mit dem letzten Ordner.</p>
+  <p>All das wird nur auf diesem Computer gespeichert.</p>
+</section>
+
+<section id="language" title="Sprache">
+  <p>Die App spricht Deutsch und Englisch. Sie startet in der Sprache Ihres Systems, oder auf Englisch, wenn das eine andere ist.</p>
+  <p>Um sie zu ändern, wählen Sie <b>English</b> oder <b>Deutsch</b> oben rechts neben <b>Hilfe</b>. Die Änderung wirkt sofort, auch in dieser Hilfe, und ungespeicherte Änderungen bleiben. Die Wahl wird auf diesem Computer gespeichert.</p>
+  <p>Manche Texte bleiben, wie sie sind: Namen und Werte von Metadaten, die von ExifTool kommen, und Meldungen des Systems oder von ExifTool.</p>
+</section>
+
+<section id="save" title="Speichern und rückgängig machen">
+  <p>Änderungen werden erst geschrieben, wenn Sie <b>Prüfen und speichern</b> und dann <b>Speichern</b> wählen. Vorher nimmt <b>Letzte Änderung rückgängig</b> einen Schritt nach dem anderen zurück. Nach dem Speichern gibt es nichts mehr zurückzunehmen.</p>
+  <p>Wenn Sie die App beenden oder <b>Ordner öffnen</b> wählen, während es ungespeicherte Änderungen gibt, fragt die App nach. Wählen Sie <b>Abbrechen</b>, um zurückzugehen und sie zu speichern.</p>
+  <h3>Wohin die Daten kommen</h3>
+  <ul>
+    <li>JPEG- und TIFF-Fotos erhalten die Daten selbst.</li>
+    <li>RAW-Fotos werden nie beschrieben. Ihre Daten kommen in eine XMP-Datei mit demselben Namen neben dem Foto.</li>
+  </ul>
+  <h3>Wie Ihre Fotos geschützt sind</h3>
+  <ul>
+    <li>Die App ändert eine Kopie, prüft sie und setzt sie erst dann an die Stelle des Fotos. Wenn etwas schiefgeht, bleibt das Foto, wie es war.</li>
+    <li>Linux und manche Netzlaufwerke können einer neuen Datei nicht das Erstellungsdatum der alten geben. Nur dort schreibt die App in das Foto selbst, damit das Datum bleibt. Vorher legt sie das vollständige neue Foto daneben, mit dem Zusatz <code>_saved</code> im Namen, und löscht diese Datei, wenn sie fertig ist.</li>
+    <li>Das erste Original bleibt mit dem Zusatz <code>_original</code> im Namen im Ordner. Um dorthin zurückzukehren, löschen Sie die geänderte Datei und entfernen Sie <code>_original</code> aus dem Namen.</li>
+  </ul>
+</section>
+
+<section id="privacy" title="Datenschutz">
+  <p>Ihre Fotos und Tracks bleiben auf diesem Computer. Die App hat kein Konto, sendet keine Nutzungsstatistik und sucht nicht nach Updates. Sie verwendet das Internet nur für Folgendes.</p>
+  <dl>
+    <dt>Kartenhintergrund</dt><dd>Er wird geladen, wenn die App startet und wenn sich die Karte bewegt. Der Anbieter sieht Ihre Internetadresse und welchen Teil der Karte Sie betrachten. Die Karte bewegt sich zu Ihren Fotos, wenn ein Ordner geöffnet wird, auch beim Start. Der Anbieter kann deshalb ungefähr erkennen, wo sie aufgenommen wurden. Wie Sie den Anbieter wechseln, steht unter <a href="#style">Kartenstil</a>.</dd>
+    <dt>Ortssuche</dt><dd>Nur der gesuchte Text sowie Name und Version der App werden gesendet. Siehe <a href="#search">Auf der Karte suchen</a>.</dd>
+    <dt>Microsoft WebView2</dt><dd>Unter Windows zeigt dieser Teil des Systems das Fenster an. Er kann Diagnosedaten an Microsoft senden. Die Windows-Einstellungen für Diagnosedaten steuern den optionalen Teil.</dd>
+  </dl>
+</section>
+
+<section id="problems" title="Wenn etwas nicht funktioniert">
+  <dl>
+    <dt>Der letzte Ordner ist nicht verfügbar</dt><dd>Er wurde verschoben, umbenannt oder gelöscht, oder sein Laufwerk ist nicht angeschlossen. Siehe <a href="#restart">Nach einem Neustart</a>.</dd>
+    <dt>Der Ordner zeigt keine Fotos</dt><dd>Die App listet JPEG-, TIFF-, DNG-, CR2-, CR3-, NEF-, ARW-, ORF-, RW2- und RAF-Dateien direkt im Ordner auf. Unterordner werden nicht einbezogen.</dd>
+    <dt>Die App meldet „Programmstart fehlgeschlagen“</dt><dd>Das Windows-Installationsprogramm bringt ExifTool mit. Installieren Sie es auf anderen Systemen von exiftool.org und öffnen Sie den Ordner noch einmal.</dd>
+    <dt>Die Karte bleibt leer</dt><dd>Prüfen Sie die Internetverbindung und versuchen Sie dann einen anderen <a href="#style">Kartenstil</a>. Prüfen Sie bei einer eigenen Karte die Adresse und den Schlüssel. Manche Server lehnen Anfragen von Apps ab.</dd>
+    <dt>Die Suche funktioniert nicht</dt><dd>Prüfen Sie die Internetverbindung. Wenn der Dienst Suchanfragen ablehnt, warten Sie eine Weile oder stellen Sie einen anderen ein. Siehe <a href="#search">Auf der Karte suchen</a>.</dd>
+    <dt>Einige Fotos wurden nicht gespeichert</dt><dd>Die Meldung unten nennt jedes Foto und den Grund. Diese Fotos wurden nicht geändert. Ihre Änderungen daran bleiben erhalten, sodass Sie noch einmal speichern können. Wenn ein anderes Programm ein Foto geöffnet hat, wartet das Speichern bis zu 10 Sekunden. Wenn das Foto dann immer noch in Benutzung ist, schließen Sie es dort und speichern Sie noch einmal.</dd>
+    <dt>Ein früheres Speichern wurde unterbrochen</dt><dd>Der Computer oder die Verbindung zu einem Netzlaufwerk ist ausgefallen, während ein Foto gespeichert wurde. Öffnen Sie das Foto. Wenn es beschädigt ist, löschen Sie es und entfernen Sie <code>_saved</code> aus dem Namen der Datei daneben. Wenn es in Ordnung ist, löschen Sie die Datei, die auf <code>_saved</code> endet. Danach können Sie das Foto wieder speichern.</dd>
+    <dt>Ein Hinweis nach dem Speichern</dt><dd>Das Foto ist gespeichert, aber das Laufwerk hat etwas an der Datei nicht beibehalten. Manche Netzlaufwerke tun das. Wenn das Erstellungs- oder das Änderungsdatum verloren ging, zeigt Ihr Computer dafür möglicherweise das heutige. Wann das Foto aufgenommen wurde, steht im Foto selbst und bleibt, wie es war. Wenn der Hinweis sagt, dass andere Personen die Datei jetzt möglicherweise öffnen können, prüfen Sie ihre Berechtigungen.</dd>
+    <dt>Cloud-Laufwerke</dt><dd>Programme wie RaiDrive zeigen einen Server als Laufwerk und laden geänderte Dateien im Hintergrund hoch. Die App kann nicht sehen, ob das Hochladen gelingt. Warten Sie nach dem Speichern, bis dieses Programm alles hochgeladen hat, bevor Sie das Laufwerk trennen oder den Computer herunterfahren. Wenn mit RaiDrive das Änderungsdatum verloren geht, schalten Sie in den erweiterten Optionen des Laufwerks die Option ein, die das Änderungsdatum beibehält (auf Englisch: Maintain “Date modified”).</dd>
+    <dt>Es lässt sich nicht beibehalten, wer die Datei öffnen darf</dt><dd>Nur bestimmte Personen dürfen dieses Foto öffnen, und das Laufwerk würde die neue Datei für mehr Personen öffnen. Deshalb wurde es nicht gespeichert. Kopieren Sie das Foto auf eine Festplatte Ihres Computers und ändern Sie es dort.</dd>
+    <dt>Ein Track platziert keine Fotos</dt><dd>Prüfen Sie zuerst die Zeitzone der Kamera, dann die Kamerauhr. Die Zeilen unter der Zeitleiste zeigen die Zeiten des Tracks und der Fotos.</dd>
+    <dt>Ein Foto zeigt „Keine Vorschau“</dt><dd>Die Datei enthält kein Bild, das die App anzeigen kann. Sie können es trotzdem platzieren.</dd>
+  </dl>
+</section>

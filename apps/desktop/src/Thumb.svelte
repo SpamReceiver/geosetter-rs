@@ -1,8 +1,9 @@
 <script lang="ts">
   import { thumbnail } from './api';
+  import { said, t, type Text } from './i18n.svelte';
   let { path }: { path: string } = $props();
   let src = $state<string | null>(null);
-  let note = $state('Loading…');
+  let note = $state<Text>('Loading…');
   let problem = $state<string>();
 
   async function load() {
@@ -12,7 +13,7 @@
       else note = 'No preview';
     } catch (e) {
       note = 'No preview';
-      problem = String(e);
+      problem = said(e);
     }
   }
 
@@ -30,7 +31,7 @@
 </script>
 
 <span class="thumb" title={problem} {@attach lazy}>
-  {#if src}<img {src} alt="" />{:else}<span>{note}</span>{/if}
+  {#if src}<img {src} alt="" />{:else}<span>{t(note)}</span>{/if}
 </span>
 
 <style>

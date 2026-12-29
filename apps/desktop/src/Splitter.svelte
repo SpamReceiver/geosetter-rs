@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from './i18n.svelte';
   type Props = {
     /** Size of the area that this resizes. */
     value: number;
@@ -45,7 +46,7 @@
   aria-valuenow={Math.round(now)}
   aria-valuemin={Math.round(min)}
   aria-valuemax={Math.round(max)}
-  title="Drag to resize. Double-click to reset."
+  title={t('Drag to resize. Double-click to reset.')}
   onpointerdown={(e) => {
     if (e.button !== 0) return;
     e.currentTarget.setPointerCapture(e.pointerId);

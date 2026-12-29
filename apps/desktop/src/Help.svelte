@@ -1,25 +1,28 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import text from './help.html?raw';
+  import de from './help.de.html?raw';
+  import en from './help.html?raw';
+  import { i18n, t } from './i18n.svelte';
 
   type Props = { topic: string; onclose: () => void };
   let { topic = $bindable(), onclose }: Props = $props();
 
-  const topics = [...new DOMParser().parseFromString(text, 'text/html').querySelectorAll('section')].map((s) => ({
+  const read = (html: string) => [...new DOMParser().parseFromString(html, 'text/html').querySelectorAll('section')].map((s) => ({
     id: s.id,
     title: s.title,
     html: s.innerHTML,
     words: `${s.title} ${s.textContent}`.toLowerCase().replace(/\s+/g, ' '),
   }));
+  let topics = $derived(read(i18n.language === 'de' ? de : en));
 
   let search = $state('');
   let dialog: HTMLDialogElement;
   let article: HTMLElement;
 
   let wanted = $derived(search.toLowerCase().split(/\s+/).filter(Boolean));
-  let found = $derived(topics.filter((t) => wanted.every((w) => t.words.includes(w))));
+  let found = $derived(topics.filter((s) => wanted.every((w) => s.words.includes(w))));
   // While searching, the first hit is shown unless the current topic is one.
-  let current = $derived(found.find((t) => t.id === topic) ?? found[0]);
+  let current = $derived(found.find((s) => s.id === topic) ?? found[0]);
 
   onMount(() => {
     dialog.showModal();
@@ -43,18 +46,18 @@
 <!-- Escape closes only the help, not what is behind it. -->
 <dialog bind:this={dialog} {onclose} aria-labelledby="help-title" onkeydown={(e) => e.key === 'Escape' && e.stopPropagation()}>
   <header>
-    <h1 id="help-title">Help</h1>
-    <button onclick={() => dialog.close()}>Close</button>
+    <h1 id="help-title">{t('Help')}</h1>
+    <button onclick={() => dialog.close()}>{t('Close')}</button>
   </header>
   <div class="columns">
-    <nav aria-label="Topics">
-      <input type="search" aria-label="Search the help" placeholder="Search" bind:value={search} />
+    <nav aria-label={t('Topics')}>
+      <input type="search" aria-label={t('Search the help')} placeholder={t('Search')} bind:value={search} />
       <ul>
-        {#each found as t (t.id)}
-          <li><button aria-current={t === current ? 'page' : undefined} onclick={() => (topic = t.id)}>{t.title}</button></li>
+        {#each found as s (s.id)}
+          <li><button aria-current={s === current ? 'page' : undefined} onclick={() => (topic = s.id)}>{s.title}</button></li>
         {/each}
       </ul>
-      <p aria-live="polite">{found.length ? '' : 'No topic contains these words.'}</p>
+      <p aria-live="polite">{found.length ? '' : t('No topic contains these words.')}</p>
     </nav>
     <!-- Links are the only thing to click here, and they work with the keyboard too. -->
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
