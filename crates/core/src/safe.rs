@@ -172,13 +172,28 @@ fn keep_rights(copy: &Path, path: &Path, _: &Original) -> Result<Vec<String>> {
 /// Whether the content of a file can be changed without changing another file as well. Backup
 /// programs give unchanged files a second name instead of copying them, and a cut-off save
 /// can leave the `_original` like that.
-fn may_overwrite(path: &Path) -> bool {
+///
+/// Linux forgets the number of names on a network drive once it opens the file, so it is asked
+/// for by path first, and `Original` holds what it was before anything was opened.
+fn may_overwrite(path: &Path, old: &Original) -> bool {
+    if old.names != Some(1) || names_of(path) != Some(1) {
+        return false;
+    }
     let file = OpenOptions::new().read(true).write(true).open(path);
     match file {
         Ok(file) => names(&file).is_ok_and(|n| n == 1),
         // A write-protected photo is replaced. Anything else is reported by `overwrite`.
         Err(e) => e.kind() != io::ErrorKind::PermissionDenied,
     }
+}
+
+/// How many names a file has, if the drive tells.
+fn names_of(path: &Path) -> Option<u64> {
+    #[cfg(unix)]
+    let names = fs::metadata(path).map(|m| std::os::unix::fs::MetadataExt::nlink(&m));
+    #[cfg(windows)]
+    let names = fs::File::open(path).and_then(|file| names(&file));
+    names.ok()
 }
 
 #[cfg(unix)]
@@ -251,7 +266,7 @@ fn overwrite(new: Temp, path: &Path, old: &Original, content: &[u8]) -> Result<V
     let open = || -> Result<fs::File> {
         ready?;
         let mut file = patiently("open original", || options.open(path))?;
-        if names(&file)? != 1 {
+        if old.names != Some(1) || names(&file)? != 1 {
             bail!("the file has got a second name; nothing written");
         }
         if read_open(&mut file)? != old.content {
@@ -439,6 +454,7 @@ struct Original {
     #[cfg_attr(not(any(unix, windows)), allow(dead_code))]
     meta: fs::Metadata,
     dates: Dates,
+    names: Option<u64>,
 }
 
 /// `edit` changes the copy and must return an error unless the copy is good.
@@ -467,9 +483,11 @@ fn replace_dated(
     if cfg!(windows) && meta.permissions().readonly() {
         bail!("the file is write-protected");
     }
+    let names = names_of(path);
     let content = patiently("read original", || fs::read(path))?;
     let old = Original {
         content,
+        names,
         meta,
         dates,
     };
@@ -486,7 +504,7 @@ fn replace_dated(
     if patiently("read original again", || fs::read(path))? != old.content {
         bail!("file was changed by another program; nothing written");
     }
-    let mut lost = if old.dates.need_original(&tmp.0) && may_overwrite(path) {
+    let mut lost = if old.dates.need_original(&tmp.0) && may_overwrite(path, &old) {
         overwrite(tmp, path, &old, &after)?
     } else {
         install(tmp, path, &old)?
@@ -530,6 +548,7 @@ mod overwriting {
         let meta = fs::metadata(&f).unwrap();
         let old = Original {
             content: b"the old content".to_vec(),
+            names: names_of(&f),
             dates: Dates::of(&meta).unwrap(),
             meta,
         };
@@ -585,22 +604,22 @@ mod overwriting {
 
     #[test]
     fn never_writes_through_a_second_name() {
-        let (f, old, new) = start("names");
-        assert!(may_overwrite(&f));
+        let (f, mut old, new) = start("names");
+        assert!(may_overwrite(&f, &old));
         let other = f.with_file_name("backup.jpg");
         if fs::hard_link(&f, &other).is_err() {
             return; // this drive has no second names
         }
-        // Some servers do not tell how many names a file has.
-        #[cfg(unix)]
-        assert!(!may_overwrite(&f));
-        if !may_overwrite(&f) {
-            overwrite(new, &f, &old, b"new").unwrap_err();
-            std::thread::sleep(Duration::from_secs(3));
-            replace(&f, |copy| Ok(fs::write(copy, "new")?)).unwrap();
-            assert_eq!(fs::read(&f).unwrap(), b"new");
-            assert_eq!(fs::read(&other).unwrap(), old.content);
-        }
+        std::thread::sleep(Duration::from_secs(3));
+        old.names = names_of(&f);
+        assert_eq!(old.names, Some(2));
+        assert!(!may_overwrite(&f, &old));
+        overwrite(new, &f, &old, b"new").unwrap_err();
+        assert_eq!(fs::read(&f).unwrap(), old.content);
+        std::thread::sleep(Duration::from_secs(3)); // as a network drive remembers for a while
+        replace(&f, |copy| Ok(fs::write(copy, "new")?)).unwrap();
+        assert_eq!(fs::read(&f).unwrap(), b"new");
+        assert_eq!(fs::read(&other).unwrap(), old.content);
     }
 
     #[test]
