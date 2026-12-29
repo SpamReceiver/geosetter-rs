@@ -2,7 +2,7 @@
   import type { LatLon, Photo } from './api';
   import { t } from './i18n.svelte';
   /** An unsaved change of a field: the text in the file, the new one and its values. */
-  export type Edit = { label: string; was: string; now: string; values: string[] };
+  export type Edit = { label: string; was: string; now: string; values: string[]; /** Looked up for the position, so it goes when the photo moves. */ found?: boolean };
   /** `at`, `ele`, `taken` and the direction include unsaved changes. */
   export type Shown = Photo & { at: LatLon | null; texts: Record<string, Edit> };
 </script>

@@ -59,6 +59,8 @@ export const de = {
   'Assign: move the selected photos to the red marker. Needs a marker and selected photos.': 'Zuweisen: setzt die ausgewählten Fotos auf den roten Marker. Benötigt einen Marker und ausgewählte Fotos.',
   'Remove location': 'Standort entfernen',
   'Remove location: take the location out of the selected photos. Needs selected photos that contain one.': 'Standort entfernen: nimmt den Standort aus den ausgewählten Fotos. Benötigt ausgewählte Fotos, die einen enthalten.',
+  'Add place names': 'Ortsnamen ergänzen',
+  'Add place names: write city, region and country into the selected photos. Needs selected photos with a position.': 'Ortsnamen ergänzen: schreibt Stadt, Region und Land in die ausgewählten Fotos. Benötigt ausgewählte Fotos mit Position.',
   'Marker from photo': 'Marker vom Foto',
   'Marker from photo: put the red marker where the photo selected last was taken': 'Marker vom Foto: setzt den roten Marker dorthin, wo das zuletzt ausgewählte Foto aufgenommen wurde',
   'Previous marker': 'Marker zurück',
@@ -135,6 +137,16 @@ export const de = {
   'That is where the photo was taken. Click what it shows.': 'Dort wurde das Foto aufgenommen. Klicken Sie an, was es zeigt.',
   '1 photo was taken right there and left out.': '1 Foto wurde genau dort aufgenommen und ausgelassen.',
   '{0} photos were taken right there and left out.': '{0} Fotos wurden genau dort aufgenommen und ausgelassen.',
+
+  // Place names
+  'Looking up place names…': 'Ortsnamen werden gesucht…',
+  '1 photo already has other place names. Replace them?': '1 Foto hat schon andere Ortsnamen. Ersetzen?',
+  '{0} photos already have other place names. Replace them?': '{0} Fotos haben schon andere Ortsnamen. Ersetzen?',
+  Keep: 'Behalten',
+  'Place names added to {0}. Check them, then choose Review and save.': 'Ortsnamen für {0} ergänzt. Prüfen Sie sie und wählen Sie dann „Prüfen und speichern“.',
+  'No place names were changed.': 'Es wurden keine Ortsnamen geändert.',
+  '1 photo has no known place nearby.': 'Bei 1 Foto ist kein bekannter Ort in der Nähe.',
+  '{0} photos have no known place nearby.': 'Bei {0} Fotos ist kein bekannter Ort in der Nähe.',
 
   // Saving
   'No unsaved changes': 'Keine ungespeicherten Änderungen',
@@ -246,7 +258,9 @@ export const de = {
   Rating: 'Bewertung',
   Place: 'Ort',
   City: 'Stadt',
+  Region: 'Region',
   Country: 'Land',
+  'Country code': 'Ländercode',
   Camera: 'Kamera',
   Lens: 'Objektiv',
   'Shutter speed': 'Belichtungszeit',

@@ -379,6 +379,9 @@ pub fn write(
     }
     let removal = remove.map_or_else(Vec::new, |level| location::removal(level, sidecar));
     let written: Vec<&str> = want.iter().map(|w| w.1).collect();
+    // Names of places can be written anew after the old ones were removed.
+    let mut renewed = written.clone();
+    renewed.extend(texts.iter().filter(|s| !s.values.is_empty()).map(Set::tag));
     let sets = || {
         want.iter()
             .map(|(g, t, v)| format!("-{g}:{t}={v}"))
@@ -436,7 +439,7 @@ pub fn write(
             args.extend(["-overwrite_original_in_place".to_owned(), arg(new)?]);
             write(args)?;
             if let Some(level) = remove {
-                check_removed(&snapshot(tool, new)?, &written, level)?;
+                check_removed(&snapshot(tool, new)?, &renewed, level)?;
             }
             verify(new)
         })?;
@@ -454,7 +457,7 @@ pub fn write(
             verify(copy)?;
             let after = snapshot(tool, copy)?;
             if let Some(level) = remove {
-                check_removed(&after, &written, level)?;
+                check_removed(&after, &renewed, level)?;
             }
             check_kept(&before, &after, &written, remove, &texts)
         })?
@@ -513,6 +516,8 @@ pub struct Info {
     pub fov: Option<f64>,
     /// Names of places, such as city and country.
     pub places: Vec<String>,
+    /// Those that can be edited, by their field in `text`.
+    pub names: BTreeMap<String, String>,
     /// There is a location that `write` can remove.
     pub removable: bool,
     /// A RAW file holds a location itself. It stays, because such files are never written.
@@ -540,6 +545,7 @@ fn info(path: &Path, v: &Value) -> Info {
         // A focus distance may follow the angle.
         fov: num("FOV").or_else(|| v["FOV"].as_str()?.split(' ').next()?.parse().ok()),
         places: location::places(tags),
+        names: location::names(tags),
         removable: !location::found(Remove::GpsAndPlaces, tags).is_empty(),
         fixed: false,
     }
@@ -595,6 +601,7 @@ pub fn read_info(tool: &str, photo: &Path) -> Result<Info> {
         out.removable = side.removable;
         out.places.retain(|p| !side.places.contains(p));
         out.places.splice(0..0, side.places);
+        out.names.extend(side.names);
     }
     Ok(out)
 }

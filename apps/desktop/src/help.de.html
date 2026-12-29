@@ -41,6 +41,7 @@
   <dl>
     <dt><b>… Fotos zuweisen</b></dt><dd>Setzt die ausgewählten Fotos auf den roten Marker.</dd>
     <dt><b>Standort entfernen</b></dt><dd>Nimmt den Standort aus den ausgewählten Fotos. Siehe <a href="#remove">Den Standort entfernen</a>.</dd>
+    <dt><b>Ortsnamen ergänzen</b></dt><dd>Schreibt Stadt, Region und Land in die ausgewählten Fotos. Siehe <a href="#names">Ortsnamen</a>.</dd>
     <dt><b>Marker vom Foto</b></dt><dd>Setzt den Marker dorthin, wo das zuletzt ausgewählte Foto aufgenommen wurde. So übertragen Sie eine Position samt Höhe auf andere Fotos.</dd>
     <dt><b>Marker zurück</b> und <b>Marker vor</b></dt><dd>Bewegen den roten Marker durch die Positionen, die er seit dem Start der App hatte. Sie wechseln nicht zu einem anderen Foto.</dd>
     <dt><b>Favoriten</b></dt><dd>Öffnet Ihre Liste benannter Orte. Siehe <a href="#favorites">Favoriten</a>.</dd>
@@ -217,6 +218,23 @@
   <p>Wählen Sie die Fotos aus und dann <b>Richtung entfernen</b> und <b>Prüfen und speichern</b>. Das nimmt Winkel, Blickpunkt und Entfernung heraus. Position, Höhe und Ortsnamen bleiben. Auch eine Richtung, die die Kamera in einer RAW-Datei gespeichert hat, bleibt, weil solche Dateien nie beschrieben werden.</p>
 </section>
 
+<section id="names" title="Ortsnamen">
+  <p>Die App kann aus der Position eines Fotos Stadt, Region und Land ermitteln und darin speichern. Andere Programme finden das Foto dann über diese Namen.</p>
+  <ol>
+    <li>Wählen Sie Fotos aus, die eine Position haben.</li>
+    <li>Wählen Sie <b>Ortsnamen ergänzen</b> über der Karte. Wenn Fotos schon andere Namen haben, fragt die App nach: <b>Ersetzen</b> überschreibt sie, <b>Behalten</b> lässt diese Fotos, wie sie sind.</li>
+    <li>Prüfen Sie die Namen. <b>Prüfen und speichern</b> zeigt die Liste. Bis Sie speichern, nimmt <b>Letzte Änderung rückgängig</b> sie zurück.</li>
+  </ol>
+  <ul>
+    <li>Die App nimmt den nächsten Ort und berücksichtigt dabei die Größe von Städten. Die Grenzen kennt sie nicht. Am Rand einer Stadt oder eines Landes kann sie den Nachbarn wählen.</li>
+    <li>Um einen Namen zu korrigieren, <a href="#areas">bearbeiten Sie ihn</a>: <b>Stadt</b>, <b>Region</b>, <b>Land</b> oder <b>Ländercode</b>. Wenn Sie das Land ändern, ändern Sie auch seinen Code.</li>
+    <li>Wenn es im Umkreis von etwa 30 km keinen Ort gibt, zum Beispiel auf See, bekommt das Foto keine Namen.</li>
+    <li>Die Namen stehen in der Sprache der App, wenn sie darin bekannt sind. Sonst stehen sie so da, wie der Ort selbst oder GeoNames sie schreibt.</li>
+    <li>Wenn Sie ein Foto verschieben, fallen noch nicht gespeicherte Namen weg, weil sie zur alten Position gehören. Schon gespeicherte bleiben, bis Sie wieder <b>Ortsnamen ergänzen</b> wählen.</li>
+  </ul>
+  <p>Die Namen sind Teil der App. Deshalb funktioniert das ohne Internet, und keine Position wird gesendet. Sie stammen von <a href="https://www.geonames.org">GeoNames</a> unter der Lizenz <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> und wurden für diese App ausgewählt und gekürzt.</p>
+</section>
+
 <section id="remove" title="Den Standort entfernen">
   <p>Sie können den Standort aus Fotos herausnehmen, zum Beispiel bevor Sie sie weitergeben.</p>
   <ol>
@@ -254,7 +272,7 @@
     <li>Sie können Änderungen speichern, während das Fenster offen ist.</li>
   </ul>
   <h3>Metadaten bearbeiten</h3>
-  <p>Sie können <b>Aufgenommen</b>, <b>Titel</b>, <b>Beschreibung</b>, <b>Stichwörter</b>, <b>Urheber</b> und <b>Copyright</b> bearbeiten. Wenn eines fehlt, kreuzen Sie es unter <b>Felder</b> an.</p>
+  <p>Sie können <b>Aufgenommen</b>, <b>Titel</b>, <b>Beschreibung</b>, <b>Stichwörter</b>, <b>Urheber</b>, <b>Copyright</b>, <b>Stadt</b>, <b>Region</b>, <b>Land</b> und <b>Ländercode</b> bearbeiten. Wenn eines fehlt, kreuzen Sie es unter <b>Felder</b> an.</p>
   <ol>
     <li>Doppelklicken Sie auf den Text oder klicken Sie auf den Stift daneben.</li>
     <li>Geben Sie den neuen Text ein. Drücken Sie <kbd>Eingabe</kbd> oder klicken Sie woandershin, um ihn zu behalten, oder <kbd>Esc</kbd>, um ihn zu verwerfen. Ein leerer Text entfernt das Feld.</li>

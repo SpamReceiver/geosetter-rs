@@ -2,8 +2,8 @@
 use anyhow::{bail, Context, Result};
 use std::collections::BTreeMap;
 
-/// New values by field: `title`, `description`, `keywords`, `artist`, `copyright`, `taken` or `offset`,
-/// the UTC offset of the capture time.
+/// New values by field: `title`, `description`, `keywords`, `artist`, `copyright`, one of `location::NAMES`,
+/// `taken` or `offset`, the UTC offset of the capture time.
 /// Only keywords and artists can have more than one value. A field without values is removed.
 pub type Texts = BTreeMap<String, Vec<String>>;
 
@@ -31,7 +31,7 @@ struct Field {
     list: bool,
 }
 
-const FIELDS: [Field; 5] = [
+const FIELDS: [Field; 9] = [
     Field {
         id: "title",
         xmp: "XMP-dc:Title",
@@ -69,6 +69,38 @@ const FIELDS: [Field; 5] = [
         xmp: "XMP-dc:Rights",
         exif: Some("IFD0:Copyright"),
         iptc: ("IPTC:CopyrightNotice", 128),
+        windows: None,
+        list: false,
+    },
+    Field {
+        id: "city",
+        xmp: "XMP-photoshop:City",
+        exif: None,
+        iptc: ("IPTC:City", 32),
+        windows: None,
+        list: false,
+    },
+    Field {
+        id: "state",
+        xmp: "XMP-photoshop:State",
+        exif: None,
+        iptc: ("IPTC:Province-State", 32),
+        windows: None,
+        list: false,
+    },
+    Field {
+        id: "country",
+        xmp: "XMP-photoshop:Country",
+        exif: None,
+        iptc: ("IPTC:Country-PrimaryLocationName", 64),
+        windows: None,
+        list: false,
+    },
+    Field {
+        id: "countryCode",
+        xmp: "XMP-iptcCore:CountryCode",
+        exif: None,
+        iptc: ("IPTC:Country-PrimaryLocationCode", 3),
         windows: None,
         list: false,
     },
