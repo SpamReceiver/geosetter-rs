@@ -30,6 +30,10 @@ An independent project, not affiliated with or endorsed by GeoSetter. See [Ackno
 - Read GPX, KML, GeoJSON and CSV tracks and place photos by their capture time, with positions and altitudes worked out between track points.
 - In the desktop app: load several track files at once, choose the columns of a CSV file that the app does not recognise, choose the camera time zone, and correct a wrong camera clock with a slider or a reference photo.
 
+**Correct the capture times** (desktop app)
+
+- Move the times of many photos by the same amount, convert them to another time zone, or store a missing time zone. A list shows the old and new times first.
+
 **Record where the camera pointed** (desktop app)
 
 - Click what was photographed to store direction, view point and distance. The map shows what each photo covers.
@@ -55,7 +59,7 @@ An independent project, not affiliated with or endorsed by GeoSetter. See [Ackno
 
 - Windows: an installer that includes ExifTool. macOS and Linux: build from source.
 
-Not possible yet: correcting the capture times of many photos at once, writing place names into photos, exporting tracks or maps.
+Not possible yet: writing place names into photos, exporting tracks or maps.
 
 ## Command line
 
@@ -85,6 +89,13 @@ Or place photos by their capture time: choose **Match all to a track** (or selec
 - Photos outside the track, in long gaps or already placed stay as they are, unless you choose to replace positions.
 - CSV files need a header. Common English and German names of columns are recognised; for others, the app shows the first lines and asks which column is which. It also asks for the time zone if the times do not have one. The choice is remembered.
 - Only position and altitude are written. The capture time in the photo is not corrected.
+
+If the camera clock was wrong, select photos (or none for all) and choose **Correct times**:
+
+- Move the times by days, hours, minutes and seconds, or enter the correct time of one photo.
+- Convert them from the time zone of the camera to the one where you took the photos. Summer time counts by date, and the new time zone is stored.
+- Or store only the time zone and keep the times.
+- Every copy of the capture time in the photo changes along. Positions that are already set do not move.
 
 To record where the camera pointed, select placed photos, choose **Set direction** and click what you photographed. Each photo gets its own angle to that point.
 

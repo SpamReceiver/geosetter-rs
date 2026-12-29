@@ -21,7 +21,7 @@
   let rows = $derived(
     fields.filter((f) => layout.fields.includes(f.id)).map((f) => {
       const edited = f.edit && photo.texts[f.edit];
-      return { ...f, value: edited ? edited.now || null : (own(f.id) ?? value(f, tags)), changed: !!edited };
+      return { ...f, value: edited ? edited.now || null : (own(f.id) ?? value(f, tags)), changed: !!edited || (f.id === '@offset' && !!photo.texts.offset) };
     }),
   );
   let found = $derived(
@@ -31,6 +31,7 @@
   function own(id: string) {
     if (id === '@name') return photo.name;
     if (id === '@taken') return photo.taken;
+    if (id === '@offset') return photo.offset && `UTC${photo.offset.replace('Z', '+00:00')}`;
     if (id === '@position') return photo.at && photo.at.map((n) => n.toFixed(5)).join(', ');
     if (id === '@altitude') return photo.ele === null ? null : `${Math.round(photo.ele)} m`;
     if (id === '@direction') return photo.direction === null ? null : formatDirection(photo.direction, photo.magnetic);

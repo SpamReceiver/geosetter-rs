@@ -15,7 +15,7 @@ function start() {
     /** Part of a dock that the first of two areas takes, in percent. */
     share: 45,
     fields: [
-      '@name', '@taken', '@position', '@altitude', '@direction',
+      '@name', '@taken', '@offset', '@position', '@altitude', '@direction',
       'Title', 'Description', 'Keywords', 'Artist', 'Copyright',
       'Model', 'LensID', 'ExposureTime', 'FNumber', 'ISO', 'FocalLength', 'ImageSize',
     ],

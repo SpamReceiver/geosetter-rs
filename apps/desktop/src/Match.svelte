@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { matchTrack, trackTimeAt, type LatLon, type Match, type Photo, type TrackPoint } from './api';
+  import { civil } from './fields';
   import Map from './Map.svelte';
   import Thumb from './Thumb.svelte';
   import Zone from './Zone.svelte';
@@ -150,7 +151,6 @@
       });
   });
 
-  const civil = (text: string) => Date.parse(`${text.trim().replace(' ', 'T')}Z`) / 1000;
   const taken = (path: string) =>
     (photos.find((p) => p.path === path)?.taken ?? '').replace(/^(\d+):(\d+):/, '$1-$2-').replace(' ', 'T');
 

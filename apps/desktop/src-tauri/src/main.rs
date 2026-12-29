@@ -598,6 +598,25 @@ fn match_track(
         .collect())
 }
 
+/// Works out new capture times and UTC offsets; `None` where that is not possible. `slow` is the
+/// number of seconds that the camera clock was behind. With `to`, the times are converted from
+/// the zone of each shot to that one.
+#[tauri::command(async)]
+fn correct_times(
+    shots: Vec<Shot>,
+    slow: i64,
+    to: Option<String>,
+) -> Vec<Option<(String, Option<String>)>> {
+    let correct = |shot: Shot| {
+        let zones = match &to {
+            Some(to) => Some((shot.zone.as_deref()?, to.as_str())),
+            None => None,
+        };
+        exif::corrected(&shot.taken?, slow, zones).ok()
+    };
+    shots.into_iter().map(correct).collect()
+}
+
 /// When the track passed a place, preferring the pass closest to `near`.
 #[tauri::command(async)]
 fn track_time_at(
@@ -692,6 +711,7 @@ fn main() {
             load_track,
             match_track,
             track_time_at,
+            correct_times,
             find_place
         ])
         .run(tauri::generate_context!())

@@ -14,6 +14,7 @@ type Field = {
 export const FIELDS: Field[] = [
   { id: '@name', label: 'File' },
   { id: '@taken', label: 'Taken', edit: 'taken' },
+  { id: '@offset', label: 'Time zone' },
   { id: '@position', label: 'Position' },
   { id: '@altitude', label: 'Altitude' },
   { id: '@direction', label: 'Direction' },
@@ -62,6 +63,9 @@ function joined(edit: Field['edit'], values: string[]) {
   if (!values.some((v) => v.includes(','))) return values.join(', ');
   return values.length > 1 ? values.join('; ') : `${values[0]};`;
 }
+
+/** Seconds of a local time such as `2026-05-31T14:30:00`, for comparing two of them. */
+export const civil = (text: string) => Date.parse(`${text.trim().replace(' ', 'T')}Z`) / 1000;
 
 const split = (text: string, separator: string) => [...new Set(text.split(separator).map((t) => t.trim()).filter(Boolean))];
 
