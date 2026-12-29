@@ -6,6 +6,7 @@
   import ClockIcon from '@lucide/svelte/icons/clock';
   import CompassIcon from '@lucide/svelte/icons/compass';
   import CrosshairIcon from '@lucide/svelte/icons/crosshair';
+  import EyeIcon from '@lucide/svelte/icons/eye';
   import FocusIcon from '@lucide/svelte/icons/focus';
   import FolderClockIcon from '@lucide/svelte/icons/folder-clock';
   import FolderOpenIcon from '@lucide/svelte/icons/folder-open';
@@ -35,6 +36,7 @@
   import Favorites from './Favorites.svelte';
   import Help from './Help.svelte';
   import Map from './Map.svelte';
+  import Menu from './Menu.svelte';
   import MapStyle from './MapStyle.svelte';
   import Search from './Search.svelte';
   import Match from './Match.svelte';
@@ -704,32 +706,18 @@
   <!-- The footer stays out of the lock, so that the reading can be stopped. -->
   <div class="work" inert={!!busy}>
   <header>
+    <div class="buttons">
+      <button title={t('Choose the folder with your photos')} onclick={choose}><FolderOpenIcon size={16} /><span class={{ label: folder }}>{t('Open folder')}</span></button>
+    </div>
     <h1 title={folder}>{folder ? folder.split(/[\\/]/).filter(Boolean).at(-1) : 'geosetter-rs'}</h1>
-    <button disabled={!toMatch.length} title={t('Place photos by their capture time along a GPS track')} onclick={openTrack}>
-      <RouteIcon size={16} />{selected.length ? t('Match {0} selected to a track', toMatch.length) : t('Match all to a track')}
-    </button>
-    <button disabled={!toMatch.length} title={t('Choose a folder with tracks. Each selected photo, or each one if none is selected, is placed by the track that covers its capture time.')} onclick={openTrackFolder}>
-      <FolderClockIcon size={16} />{t('Match to a track folder')}
-    </button>
-    <button disabled={!toMatch.length} title={t('Correct the capture times of the selected photos, or of all if none is selected')} onclick={() => { aiming = false; timing = true; }}><ClockIcon size={16} />{t('Correct times')}</button>
-    <button title={t('Choose the folder with your photos')} onclick={choose}><FolderOpenIcon size={16} />{t('Open folder')}</button>
-    <button title={t('Explains what you are doing now (F1)')} onclick={openHelp}><CircleQuestionMarkIcon size={16} />{t('Help')}</button>
-    <select aria-label={t('Language')} title={t('Language of the app')} value={i18n.language} onchange={(e) => chooseLanguage(e.currentTarget.value)}>
-      {#each LANGUAGES as l (l.id)}<option value={l.id} lang={l.id}>{l.name}</option>{/each}
-    </select>
-  </header>
-
-  <div class="toolbar" role="group" aria-label={t('Map and photos')}>
-    <div class="group" role="group" aria-labelledby="group-place">
-      <span class="caption" id="group-place">{t('Marker and photo location')}</span>
-      <div class="buttons">
+    <div class="buttons" role="group" aria-label={t('Marker and photo location')}>
         <button class="assign" disabled={!marker || !selected.length} title={t('Assign: move the selected photos to the red marker. Needs a marker and selected photos.')} onclick={assign}>
           <MapPinCheckIcon size={16} />{plural(selected.length, 'Assign to 1 photo', 'Assign to {0} photos')}
         </button>
-          <button
-            disabled={!located.length} title={t('Remove location: take the location out of the selected photos. Needs selected photos that contain one.')}
-            onclick={removeLocation}
-          ><MapPinOffIcon size={16} /><span class="label">{t('Remove location')}</span></button>
+        <button
+          disabled={!located.length} title={t('Remove location: take the location out of the selected photos. Needs selected photos that contain one.')}
+          onclick={removeLocation}
+        ><MapPinOffIcon size={16} /><span class="label">{t('Remove location')}</span></button>
         <button
           disabled={!placed.length} title={t('Add place names: write city, region and country into the selected photos. Needs selected photos with a position.')}
           onclick={addNames}
@@ -746,11 +734,8 @@
           class="opens" aria-expanded={session.showFavorites} title={t('Favorites: open or close your list of saved places')}
           onclick={() => { session.showFavorites = !session.showFavorites; aiming = false; }}
         ><StarIcon size={16} /><span class="label">{t('Favorites')}</span></button>
-      </div>
     </div>
-    <div class="group" role="group" aria-labelledby="group-direction">
-      <span class="caption" id="group-direction">{t('Direction')}</span>
-      <div class="buttons">
+    <div class="buttons" role="group" aria-label={t('Direction')}>
         <button
           aria-pressed={aiming} disabled={!placed.length} title={t('Set direction: click on the map what the selected photos show. Needs selected photos with a position.')}
           onclick={() => (aiming = !aiming)}
@@ -759,43 +744,50 @@
           disabled={!directed.length} title={t('Remove direction: take only the direction out of the selected photos, not their position. Needs selected photos with a direction.')}
           onclick={removeDirection}
         ><NavigationOffIcon size={16} /><span class="label">{t('Remove direction')}</span></button>
-      </div>
     </div>
-    <div class="group zoom" role="group" aria-labelledby="group-zoom">
-      <span class="caption" id="group-zoom">{t('Quick zoom')}</span>
-      <div class="buttons">
+    <div class="buttons" role="group" aria-label={t('Quick zoom')}>
         <button
           role="switch" aria-checked={session.follow} title={t('Follow photo: move the map to each photo you select in the list')}
           onclick={() => { session.follow = !session.follow; follow(); }}
         ><LocateFixedIcon size={16} /><span class="label">{t('Follow photo')}</span></button>
         <button title={t('Zoom to all: show all placed photos on the map')} onclick={() => map.fit()}><MaximizeIcon size={16} /><span class="label">{t('Zoom to all')}</span></button>
         <button disabled={!selected.length} title={t('Zoom to selection: show the selected photos on the map')} onclick={() => map.fit(selected)}><FocusIcon size={16} /><span class="label">{t('Zoom to selection')}</span></button>
-      </div>
     </div>
-    <div class="group" role="group" aria-labelledby="group-view">
-      <span class="caption" id="group-view">{t('Show or hide')}</span>
-      <div class="buttons">
-        <button role="switch" aria-checked={showMarker} title={t('Marker: show or hide the red marker')} onclick={() => (showMarker = !showMarker)}><MapPinIcon size={16} /><span class="label">{t('Marker')}</span></button>
-        <button role="switch" aria-checked={session.showPhotos} title={t('Photo positions: show or hide the photos on the map')} onclick={() => (session.showPhotos = !session.showPhotos)}><ImagesIcon size={16} /><span class="label">{t('Photo positions')}</span></button>
+    <div class="buttons end">
+      <Menu label={t('Tracks and times')} title={t('Place photos by their capture time, or correct the times')}>
+        {#snippet icon()}<RouteIcon size={16} />{/snippet}
+        <button disabled={!toMatch.length} title={t('Place photos by their capture time along a GPS track')} onclick={openTrack}>
+          <RouteIcon size={16} />{selected.length ? t('Match {0} selected to a track', toMatch.length) : t('Match all to a track')}
+        </button>
+        <button disabled={!toMatch.length} title={t('Choose a folder with tracks. Each selected photo, or each one if none is selected, is placed by the track that covers its capture time.')} onclick={openTrackFolder}>
+          <FolderClockIcon size={16} />{t('Match to a track folder')}
+        </button>
+        <button disabled={!toMatch.length} title={t('Correct the capture times of the selected photos, or of all if none is selected')} onclick={() => { aiming = false; timing = true; }}><ClockIcon size={16} />{t('Correct times')}</button>
+      </Menu>
+      <Menu stay label={t('View')} title={t('Show or hide parts of the window, and choose the language')}>
+        {#snippet icon()}<EyeIcon size={16} />{/snippet}
+        <button role="switch" aria-checked={showMarker} title={t('Marker: show or hide the red marker')} onclick={() => (showMarker = !showMarker)}><MapPinIcon size={16} />{t('Marker')}</button>
+        <button role="switch" aria-checked={session.showPhotos} title={t('Photo positions: show or hide the photos on the map')} onclick={() => (session.showPhotos = !session.showPhotos)}><ImagesIcon size={16} />{t('Photo positions')}</button>
         <button
           role="switch" aria-checked={session.showDirection} title={t('Selected direction: show or hide what the photo selected last covers, in pink')}
           onclick={() => (session.showDirection = !session.showDirection)}
-        ><CompassIcon size={16} /><span class="label">{t('Selected direction')}</span></button>
+        ><CompassIcon size={16} />{t('Selected direction')}</button>
         <button
           role="switch" aria-checked={session.showDirections} disabled={!session.showPhotos} title={t('Other directions: show or hide what the other photos cover, in blue. Needs Photo positions.')}
           onclick={() => (session.showDirections = !session.showDirections)}
-        ><RadarIcon size={16} /><span class="label">{t('Other directions')}</span></button>
-        <button role="switch" aria-checked={layout.shown.preview} title={t('Preview: show or hide the large picture of the photo selected last')} onclick={() => (layout.shown.preview = !layout.shown.preview)}><ImageIcon size={16} /><span class="label">{t('Preview')}</span></button>
-        <button role="switch" aria-checked={layout.shown.metadata} title={t('Metadata: show or hide the data stored in the photo selected last')} onclick={() => (layout.shown.metadata = !layout.shown.metadata)}><TablePropertiesIcon size={16} /><span class="label">{t('Metadata')}</span></button>
-      </div>
+        ><RadarIcon size={16} />{t('Other directions')}</button>
+        <button role="switch" aria-checked={layout.shown.preview} title={t('Preview: show or hide the large picture of the photo selected last')} onclick={() => (layout.shown.preview = !layout.shown.preview)}><ImageIcon size={16} />{t('Preview')}</button>
+        <button role="switch" aria-checked={layout.shown.metadata} title={t('Metadata: show or hide the data stored in the photo selected last')} onclick={() => (layout.shown.metadata = !layout.shown.metadata)}><TablePropertiesIcon size={16} />{t('Metadata')}</button>
+        <label class="language">{t('Language')}
+          <select aria-label={t('Language')} title={t('Language of the app')} value={i18n.language} onchange={(e) => chooseLanguage(e.currentTarget.value)}>
+            {#each LANGUAGES as l (l.id)}<option value={l.id} lang={l.id}>{l.name}</option>{/each}
+          </select>
+        </label>
+      </Menu>
+      <button title={t('Map style: choose how the map looks')} onclick={() => (styling = true)}><LayersIcon size={16} /><span class="label">{t('Map style')}</span></button>
+      <button title={t('Explains what you are doing now (F1)')} onclick={openHelp}><CircleQuestionMarkIcon size={16} /><span class="label">{t('Help')}</span></button>
     </div>
-    <div class="group" role="group" aria-labelledby="group-map">
-      <span class="caption" id="group-map">{t('Map')}</span>
-      <div class="buttons">
-        <button title={t('Map style: choose how the map looks')} onclick={() => (styling = true)}><LayersIcon size={16} /><span class="label">{t('Map style')}</span></button>
-      </div>
-    </div>
-  </div>
+  </header>
 
   <aside aria-label={t('Photos')} bind:this={list}>
     <p><strong>{rest ? t('{0} of {1} photos', photos.length, photos.length + rest) : count(photos.length)}</strong> <span>{t('{0} selected', selected.length)}</span></p>
@@ -912,15 +904,17 @@
     :global(:root) { --paper: #0f1d1a; --panel: #182925; --ink: #e4eee9; --muted: #a5bab2; --line: #35504a; --accent: #84d6ba; --on: #0b2a22; --warn: #4b3412; --warnink: #ffd394; --sel: #ff7dbb; }
   }
   :global(body) { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.4 system-ui, sans-serif; }
-  .app { display: grid; grid-template: 'head head head' auto 'tool tool tool' auto 'side split main' minmax(0, 1fr) 'foot foot foot' auto / var(--side) 10px minmax(0, 1fr); height: 100vh; }
+  .app { display: grid; grid-template: 'head head head' auto 'side split main' minmax(0, 1fr) 'foot foot foot' auto / var(--side) 10px minmax(0, 1fr); height: 100vh; }
   /* The locked part ignores the mouse, so the cursor of the app shows through. */
   .busy, .busy button:disabled { cursor: wait; }
   .work { display: contents; }
   header, footer { display: flex; align-items: center; gap: 12px; padding: 8px 16px; }
-  header { grid-area: head; }
+  /* One bar. Groups are set apart by lines; only the main action and the menus carry words. */
+  header { grid-area: head; flex-wrap: wrap; gap: 4px 0; padding: 4px 8px; background: var(--panel); border-bottom: 1px solid var(--line); }
   footer { grid-area: foot; background: var(--warn); color: var(--warnink); }
-  h1 { margin: 0 auto 0 0; font-size: 20px; }
-  header select { min-height: 36px; padding: 0 8px; border: 1px solid var(--muted); border-radius: 6px; background: var(--panel); color: inherit; font: inherit; }
+  h1 { margin: 0 12px 0 4px; max-width: 170px; overflow: hidden; font-size: 16px; text-overflow: ellipsis; white-space: nowrap; }
+  .language { justify-content: space-between; margin: 6px 0 0; padding: 6px 8px 0; border-top: 1px solid var(--line); font-weight: 400; }
+  header select { min-height: 32px; padding: 0 8px; border: 1px solid var(--muted); border-radius: 6px; background: var(--panel); color: inherit; font: inherit; }
   header select:focus-visible { outline: 3px solid var(--sel); outline-offset: 2px; }
   footer p { margin: 0 auto 0 0; font-weight: 600; max-height: 4em; overflow: auto; }
   .count { font-variant-numeric: tabular-nums; }
@@ -933,24 +927,16 @@
   .filter[aria-pressed='true'], .filter[aria-pressed='true']:hover { background: var(--accent); color: var(--on); }
   ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 10px; }
   main { grid-area: main; display: flex; flex-direction: column; min-width: 0; }
-  .toolbar { grid-area: tool; display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 8px; background: var(--panel); border-bottom: 1px solid var(--line); }
-  .group { padding: 2px 4px 4px; border: 1px solid var(--line); border-radius: 8px; }
-  .caption { display: block; padding: 0 8px; color: var(--muted); font-size: 12px; white-space: nowrap; }
-  .buttons { display: flex; flex-wrap: wrap; gap: 2px; }
-  .buttons button { min-height: 32px; padding: 0 8px; }
-  /* Without room for the labels, icons are left, first in the zoom group, whose title explains them. The label then appears
-     below the button that has the keyboard focus. */
-  @media (max-width: 1420px) {
-    .buttons button { padding: 0 6px; } /* German fits two rows at 1280 pixels */
-    .zoom button { position: relative; }
-    .zoom .label { position: absolute; top: calc(100% + 6px); left: 0; z-index: 5; padding: 4px 8px; border-radius: 4px; background: var(--ink); color: var(--panel); white-space: nowrap; pointer-events: none; }
-    .zoom button:not(:focus-visible) > .label { width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
-  }
-  @media (max-width: 1240px) {
-    .buttons button { position: relative; }
-    .label { position: absolute; top: calc(100% + 6px); left: 0; z-index: 5; padding: 4px 8px; border-radius: 4px; background: var(--ink); color: var(--panel); white-space: nowrap; pointer-events: none; }
-    button:not(:focus-visible) > .label { width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
-  }
+  .buttons { display: flex; align-items: center; gap: 2px; }
+  .buttons[role='group'] { padding: 0 6px; border-left: 1px solid var(--line); }
+  .end { margin-left: auto; padding-left: 6px; border-left: 1px solid var(--line); }
+  .buttons > button { position: relative; min-height: 34px; padding: 0 8px; }
+  .buttons > button:disabled { opacity: 1; }
+  .buttons > button:disabled > :global(svg) { opacity: 0.4; }
+  /* The name appears at once below the mouse or the keyboard focus; the title explains more. */
+  .label { position: absolute; top: calc(100% + 6px); left: 0; z-index: 5; padding: 4px 8px; border-radius: 4px; background: var(--ink); color: var(--panel); font-weight: 600; white-space: nowrap; pointer-events: none; }
+  .end .label { right: 0; left: auto; }
+  button:not(:focus-visible, :hover) > .label { width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
   .canvas { position: relative; flex: 1; }
   .hint { position: absolute; left: 10px; top: 66px; margin: 0; max-width: 70%; padding: 10px 14px; border-radius: 6px; background: var(--ink); color: var(--panel); font-weight: 600; pointer-events: none; }
   .hint:empty { display: none; }
@@ -958,17 +944,18 @@
   button:hover:not(:disabled) { background: var(--line); }
   button:disabled { opacity: 0.4; cursor: default; }
   button[aria-pressed='true'] { background: var(--line); }
-  header button, .buttons button, footer button { display: flex; align-items: center; gap: 6px; }
+  header button, footer button { display: flex; align-items: center; gap: 6px; }
   button :global(svg) { flex: none; }
   /* Switches show their state, so that they do not look like actions. */
   [role='switch'] { font-weight: 400; }
   [role='switch']::before { content: ''; box-sizing: border-box; width: 26px; height: 14px; border: 1px solid var(--muted); border-radius: 7px; background: radial-gradient(circle at 6px 50%, var(--muted) 4px, transparent 4.5px); }
   [role='switch'][aria-checked='true']::before { border-color: var(--accent); background: radial-gradient(circle at 18px 50%, var(--on) 4px, var(--accent) 4.5px); }
-  .opens::after { content: '▾' / ''; }
-  .opens[aria-expanded='true']::after { content: '▴' / ''; }
+  /* In the bar, a switch is an icon that stays filled in. */
+  .buttons > [role='switch']::before { display: none; }
+  .buttons > [role='switch'][aria-checked='true'], .opens[aria-expanded='true'] { background: var(--line); box-shadow: inset 0 -2px var(--accent); }
   button:focus-visible { outline: 3px solid var(--sel); outline-offset: 2px; }
   .assign, .assign:hover:not(:disabled) { background: var(--pin); color: #fff; }
-  .assign:disabled { background: var(--line); color: var(--ink); opacity: 0.6; }
+  .buttons > .assign:disabled { background: var(--line); color: var(--ink); opacity: 0.6; }
   .primary, .primary:hover:not(:disabled) { background: var(--accent); color: var(--on); }
   li { min-width: 0; } /* Long file names must not widen a column and push photos out of the list. */
   .photo { -webkit-user-select: none; user-select: none; scroll-margin: 10px; display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 3px; text-align: left; font-weight: 400; font-size: 13px; }
