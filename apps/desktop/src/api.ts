@@ -5,6 +5,8 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { confirm, open } from '@tauri-apps/plugin-dialog';
 
 export type LatLon = [number, number];
+/** Names of a place, by their fields for saving. A country without regions has no `state`. */
+export type Names = { city: string; state: string | null; country: string; countryCode: string };
 export type Photo = {
   path: string;
   name: string;
@@ -23,6 +25,8 @@ export type Photo = {
   fov: number | null;
   /** Names of places, such as city and country. */
   places: string[];
+  /** Those that can be edited. */
+  names: Partial<Names>;
   /** There is a location that can be removed. */
   removable: boolean;
   /** A RAW file holds a location itself. It stays, because such files are never written. */
@@ -35,7 +39,7 @@ export type Aim = { degrees: number; view: LatLon; metres: number };
 /** What is null stays as it is in the photo. `remove` takes the old location out first, `all` with the names of places.
     `texts` holds new values of editable fields; an empty list removes the field. */
 export type Change = { path: string; remove: 'gps' | 'all' | null; position: LatLon | null; ele: number | null; direction: Aim | null; texts: Record<string, string[]> };
-/** After a removal, `photo` is the photo as it is now and `left` names the files that still hold the location. */
+/** After a removal, or if place names were written, `photo` is the photo as it is now and `left` names the files that still hold the location. */
 export type Saved = { path: string; error: string | null; lost: string[]; photo: Photo | null; left: string[] };
 
 /** Unix seconds, latitude, longitude, altitude. */
@@ -71,7 +75,7 @@ export const onDrop = (onhover: (over: boolean) => void, ondrop: (paths: string[
     if (payload.type === 'drop') ondrop(payload.paths);
   });
 /** Not `window.confirm`: Tauri replaces it with one that returns a promise, which always counts as yes. */
-export const ask = (question: string, okLabel: string) => confirm(question, { title: 'geosetter-rs', kind: 'warning', okLabel, cancelLabel: t('Cancel') });
+export const ask = (question: string, okLabel: string, cancelLabel = t('Cancel')) => confirm(question, { title: 'geosetter-rs', kind: 'warning', okLabel, cancelLabel });
 /** Closing the window waits for `mayExit` and is called off if that says no. */
 export const beforeExit = (mayExit: () => Promise<boolean>) =>
   getCurrentWindow().onCloseRequested(async (event) => {
@@ -112,3 +116,5 @@ export const trackTimeAt = (at: LatLon, near: number, maxGap: number) =>
 /** Sends `text` to the service, unless it holds coordinates. `language` stays here and picks among the names found. */
 export const findPlace = (text: string, service: string, language: string) =>
   invoke<Place[]>('find_place', { text, service, language });
+/** The names of the places at these positions, null where no place is near. They are part of the app, so nothing is sent. */
+export const placeNames = (at: LatLon[], language: string) => invoke<(Names | null)[]>('place_names', { at, language });

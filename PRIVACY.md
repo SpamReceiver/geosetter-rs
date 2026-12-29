@@ -23,6 +23,10 @@ The app loads the map from the internet as soon as it starts, and again whenever
 
 When you search for a place or an address, the text you typed and the name and version of the app go to Nominatim, a service of the OpenStreetMap Foundation ([privacy policy](https://osmfoundation.org/wiki/Privacy_Policy)), or to the search service you entered. It also sees your internet address. This happens only when you choose **Search** or press Enter. Coordinates are worked out on your computer and not sent.
 
+## Place names
+
+When you add place names to photos, the app looks them up in a list that is part of the app. Nothing is sent.
+
 ## Microsoft WebView2 on Windows
 
 The app shows its window with Microsoft Edge WebView2, a part of Windows. If it is missing, the installer downloads it from Microsoft. WebView2 can send diagnostic data to Microsoft; what it collects, and the Windows setting for optional data, are described in [Data and privacy in WebView2](https://learn.microsoft.com/microsoft-edge/webview2/concepts/data-privacy). The app does not use its SmartScreen check, which would send addresses to Microsoft.

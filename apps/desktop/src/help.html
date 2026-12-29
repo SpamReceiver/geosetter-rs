@@ -43,6 +43,7 @@
   <dl>
     <dt><b>Assign to … photos</b></dt><dd>Moves the selected photos to the red marker.</dd>
     <dt><b>Remove location</b></dt><dd>Takes the location out of the selected photos. See <a href="#remove">Remove the location</a>.</dd>
+    <dt><b>Add place names</b></dt><dd>Writes city, region and country into the selected photos. See <a href="#names">Place names</a>.</dd>
     <dt><b>Marker from photo</b></dt><dd>Puts the marker where the photo selected last was taken. Use it to copy a position, with its altitude, to other photos.</dd>
     <dt><b>Previous marker</b> and <b>Next marker</b></dt><dd>Move the red marker back and forth through the positions it had since you started the app. They do not change to another photo.</dd>
     <dt><b>Favorites</b></dt><dd>Opens your list of named places. See <a href="#favorites">Favorites</a>.</dd>
@@ -193,6 +194,23 @@
   </ul>
 </section>
 
+<section id="names" title="Place names">
+  <p>The app can work out city, region and country from the position of a photo and store them in it. Other programs can then find the photo by these names.</p>
+  <ol>
+    <li>Select photos that have a position.</li>
+    <li>Choose <b>Add place names</b> above the map. If photos already have other names, the app asks: <b>Replace</b> overwrites them, <b>Keep</b> leaves these photos as they are.</li>
+    <li>Check the names. Choose <b>Review and save</b> to see the list. Until you save, <b>Undo last change</b> takes them back.</li>
+  </ol>
+  <ul>
+    <li>The app takes the closest town or village and allows for the size of larger cities. It does not know the borders. Near the edge of a city or a country it can pick the neighbor.</li>
+    <li>To correct a name, <a href="#areas">edit it</a>: <b>City</b>, <b>Region</b>, <b>Country</b> or <b>Country code</b>. If you change the country, change its code too.</li>
+    <li>If no place is within about 30 km, for example at sea, the photo gets no names.</li>
+    <li>The names are in the language of the app if they are known in it. Otherwise they are as the place itself or GeoNames writes them.</li>
+    <li>If you move a photo, names that are not saved yet are dropped, because they belong to the old position. Names that are already saved stay until you choose <b>Add place names</b> again.</li>
+  </ul>
+  <p>The names are part of the app, so this works without the internet and no position is sent. They come from <a href="https://www.geonames.org">GeoNames</a> under the licence <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, and were selected and shortened for this app.</p>
+</section>
+
 <section id="remove" title="Remove the location">
   <p>You can take the location out of photos, for example before you pass them on.</p>
   <ol>
@@ -230,7 +248,7 @@
     <li>You can save changes while the window is open.</li>
   </ul>
   <h3>Edit metadata</h3>
-  <p>You can edit <b>Taken</b>, <b>Title</b>, <b>Description</b>, <b>Keywords</b>, <b>Artist</b> and <b>Copyright</b>. If one is missing, tick it under <b>Fields</b>.</p>
+  <p>You can edit <b>Taken</b>, <b>Title</b>, <b>Description</b>, <b>Keywords</b>, <b>Artist</b>, <b>Copyright</b>, <b>City</b>, <b>Region</b>, <b>Country</b> and <b>Country code</b>. If one is missing, tick it under <b>Fields</b>.</p>
   <ol>
     <li>Double-click the text, or click the pencil next to it.</li>
     <li>Type the new text. Press <kbd>Enter</kbd> or click elsewhere to keep it, or <kbd>Esc</kbd> to drop it. An empty text removes the field.</li>
