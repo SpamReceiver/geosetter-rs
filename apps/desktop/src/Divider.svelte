@@ -7,6 +7,7 @@
 </script>
 
 <script lang="ts">
+  import { t } from './i18n.svelte';
   let { width = $bindable() }: { width?: number } = $props();
 
   let window = $state(globalThis.innerWidth);
@@ -42,12 +43,12 @@
   class={{ dragging: grab !== null }}
   role="separator"
   tabindex="0"
-  aria-label="Width of the photo list"
+  aria-label={t('Width of the photo list')}
   aria-orientation="vertical"
   aria-valuenow={now}
   aria-valuemin={MIN}
   aria-valuemax={max}
-  title="Drag to resize. Double-click to reset."
+  title={t('Drag to resize. Double-click to reset.')}
   onpointerdown={(e) => {
     if (e.button !== 0) return;
     e.currentTarget.setPointerCapture(e.pointerId);

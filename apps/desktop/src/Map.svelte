@@ -1,5 +1,6 @@
 <script lang="ts">
   import * as maplibregl from 'maplibre-gl';
+  import { t } from './i18n.svelte';
   // Bundled as its own file, because MapLibre cannot find its worker inside an application bundle.
   import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
   import { onMount } from 'svelte';
@@ -86,6 +87,17 @@
       window.removeEventListener('mousemove', watch, true);
       map?.remove();
     };
+  });
+
+  // MapLibre names its own controls only once, in English.
+  $effect(() => {
+    if (!ready) return;
+    const names = { '.maplibregl-ctrl-zoom-in': t('Zoom in'), '.maplibregl-ctrl-zoom-out': t('Zoom out'), '.maplibregl-canvas': t('Map') };
+    for (const [selector, name] of Object.entries(names)) {
+      const el = box.querySelector(selector);
+      el?.setAttribute('aria-label', name);
+      if (el instanceof HTMLButtonElement) el.title = name;
+    }
   });
 
   function reach(at: maplibregl.LngLat) {
@@ -206,7 +218,6 @@
     if (!target) {
       const el = document.createElement('div');
       el.className = 'target';
-      el.title = 'Drag to change the direction. Hold Alt to change only the distance.';
       target = new maplibregl.Marker({ element: el, draggable: true }).setLngLat(lngLat(view)).addTo(map);
       target.on('drag', () => {
         const p = target!.getLngLat().wrap();
@@ -223,6 +234,7 @@
         else if (focused?.view) target!.setLngLat(lngLat(focused.view));
       });
     }
+    target.getElement().title = t('Drag to change the direction. Hold Alt to change only the distance.');
     target.setLngLat(lngLat(view));
   });
 
@@ -266,7 +278,7 @@
 
 <!-- MapLibre adds classes to its own element, which keep photos inside the map, so no changing class there. -->
 <div class={{ aiming }}><div class="map" bind:this={box}></div></div>
-<p class="empty" aria-live="polite">{empty ? 'No map background. Check the internet connection or choose another map style.' : ''}</p>
+<p class="empty" aria-live="polite">{empty ? t('No map background. Check the internet connection or choose another map style.') : ''}</p>
 
 <style>
   .map { position: absolute; inset: 0; }

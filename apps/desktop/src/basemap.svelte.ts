@@ -1,7 +1,8 @@
 import type { StyleSpecification } from 'maplibre-gl';
+import type { Text } from './i18n.svelte';
 
 /** The background of the maps. Kept between starts. */
-type Style = { id: string; name: string; note: string; source: string | StyleSpecification };
+type Style = { id: string; name: Text; note: Text; source: string | StyleSpecification };
 /** An own map: the address of a MapLibre style or of tile pictures with {z}, {x} and {y}. */
 export type Own = { address: string; credit: string };
 
@@ -44,7 +45,7 @@ export const styles: Style[] = [
 ];
 
 /** Says what is wrong with the address of an own map, or nothing. */
-export function problem(address: string) {
+export function problem(address: string): Text | '' {
   if (!/^https:\/\/[^/\s]+\S*$/.test(address)) return 'Enter an address that starts with https://.';
   if (/[{}]/.test(address) && !['{z}', '{x}', '{y}'].every((part) => address.includes(part)))
     return 'The address of map tiles needs {z}, {x} and {y}.';

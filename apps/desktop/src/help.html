@@ -1,5 +1,6 @@
 <!-- The built-in help. Each section is a topic. Write the names of buttons in bold (b), exactly as the app shows them:
-     check-help.mjs reports names that no longer exist and buttons that no topic mentions. -->
+     check-help.mjs reports names that no longer exist and buttons that no topic mentions.
+     help.de.html is the German version. It has the same topics, and each one names the same buttons. -->
 
 <section id="start" title="First steps">
   <p>geosetter-rs records where your photos were taken.</p>
@@ -14,6 +15,7 @@
   <p>If you recorded a GPS track, the app can place the photos by their capture time. See <a href="#track">Match photos to a track</a>.</p>
   <p>When you start the app again, it opens the last folder. See <a href="#restart">After a restart</a>.</p>
   <p>Press <kbd>F1</kbd> anywhere to open the help for what you are doing.</p>
+  <p>To change the language, see <a href="#language">Language</a>.</p>
 </section>
 
 <section id="list" title="Photo list">
@@ -128,7 +130,7 @@
     <li>Choose <b>Match … to a track</b> at the top and pick one or more GPX, KML, GeoJSON or CSV files. Or drag the files from your file manager onto the window.</li>
     <li>Choose the <b>Camera time zone</b> if the app asks for it. It asks only if photos did not store one.</li>
     <li>Check on the map that the photos sit where you took them.</li>
-    <li>Choose <b>Set …</b>, then <b>Review and save</b> in the main window.</li>
+    <li>Choose <b>Set … positions</b>, then <b>Review and save</b> in the main window.</li>
   </ol>
   <h3>If the camera clock was wrong</h3>
   <ul>
@@ -254,6 +256,12 @@
   <p>Selected photos, the red marker and changes that you have not saved are not kept. The app asks before you exit with unsaved changes.</p>
   <p>If the last folder was moved or its drive is not connected, the app starts without photos and says so at the bottom. Choose <b>Open folder</b> to pick a folder. Until you open another one, the app tries the last folder again at each start.</p>
   <p>All of this is stored on this computer only.</p>
+</section>
+
+<section id="language" title="Language">
+  <p>The app speaks English and German. It starts in the language of your system, or in English if that is another one.</p>
+  <p>To change it, choose <b>English</b> or <b>Deutsch</b> at the top right, next to <b>Help</b>. The change takes effect at once, also in this help, and unsaved changes stay. The choice is remembered on this computer.</p>
+  <p>Some texts stay as they are: names and values of metadata that come from ExifTool, and messages from the system or from ExifTool.</p>
 </section>
 
 <section id="save" title="Save and undo">

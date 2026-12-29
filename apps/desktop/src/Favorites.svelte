@@ -1,6 +1,7 @@
 <script lang="ts">
   import { ask, type LatLon } from './api';
   import { favorites, type Favorite } from './places.svelte';
+  import { t } from './i18n.svelte';
 
   type Props = {
     /** The position to save, or null if there is no marker. */
@@ -14,7 +15,7 @@
   let renamed = $state('');
 
   const known = (name: string) => favorites.list.some((f) => f.name === name);
-  const replace = async (name: string) => !known(name) || ask(`Replace the favorite “${name}”?`, 'Replace');
+  const replace = async (name: string) => !known(name) || ask(t('Replace the favorite “{0}”?', name), t('Replace'));
 
   async function add(e: SubmitEvent) {
     e.preventDefault();
@@ -34,36 +35,36 @@
   }
 
   async function remove(favorite: Favorite) {
-    if (await ask(`Delete the favorite “${favorite.name}”?`, 'Delete')) favorites.remove(favorite.name);
+    if (await ask(t('Delete the favorite “{0}”?', favorite.name), t('Delete'))) favorites.remove(favorite.name);
   }
 </script>
 
-<section aria-label="Favorites">
+<section aria-label={t('Favorites')}>
   <form onsubmit={add}>
-    <input aria-label="Name of the new favorite" placeholder="Name" maxlength="100" disabled={!marker} bind:value={name} />
-    <button class="primary" disabled={!marker || !name.trim()}>Save marker</button>
+    <input aria-label={t('Name of the new favorite')} placeholder={t('Name')} maxlength="100" disabled={!marker} bind:value={name} />
+    <button class="primary" disabled={!marker || !name.trim()}>{t('Save marker')}</button>
   </form>
-  {#if !marker}<p>Set the marker to save its position.</p>{/if}
+  {#if !marker}<p>{t('Set the marker to save its position.')}</p>{/if}
   <ul>
     {#each favorites.list as f (f.name)}
       <li>
         {#if editing === f.name}
           <form onsubmit={(e) => rename(e, f)}>
             <input
-              aria-label="New name" maxlength="100" bind:value={renamed} {@attach (el) => el.select()}
+              aria-label={t('New name')} maxlength="100" bind:value={renamed} {@attach (el) => el.select()}
               onkeydown={(e) => e.key === 'Escape' && (editing = '')}
             />
-            <button class="primary" disabled={!renamed.trim()}>Save</button>
-            <button type="button" onclick={() => (editing = '')}>Cancel</button>
+            <button class="primary" disabled={!renamed.trim()}>{t('Save')}</button>
+            <button type="button" onclick={() => (editing = '')}>{t('Cancel')}</button>
           </form>
         {:else}
           <button class="go" title={f.at.map((n) => n.toFixed(5)).join(', ')} onclick={() => onpick(f)}>{f.name}</button>
-          <button aria-label="Rename {f.name}" onclick={() => { editing = f.name; renamed = f.name; }}>Rename</button>
-          <button aria-label="Delete {f.name}" onclick={() => remove(f)}>Delete</button>
+          <button aria-label={t('Rename {0}', f.name)} onclick={() => { editing = f.name; renamed = f.name; }}>{t('Rename')}</button>
+          <button aria-label={t('Delete {0}', f.name)} onclick={() => remove(f)}>{t('Delete')}</button>
         {/if}
       </li>
     {:else}
-      <li class="none">No favorites yet.</li>
+      <li class="none">{t('No favorites yet.')}</li>
     {/each}
   </ul>
 </section>

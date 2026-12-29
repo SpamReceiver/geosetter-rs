@@ -4,11 +4,13 @@
   import { available, parse, value, type Tags } from './fields';
   import { formatDirection } from './geo';
   import { defaults, layout } from './layout.svelte';
+  import { named, said, t } from './i18n.svelte';
 
   type Props = { photo: Shown; saves: number; choosing: boolean; onedit: (path: string, id: string, edit: Edit) => void };
   let { photo, saves, onedit, choosing = $bindable() }: Props = $props();
 
   let tags = $state.raw<Tags>({});
+  const LOADING = '…'; // stands for every value that is still being read
   let note = $state('');
   let search = $state('');
   let dialog = $state<HTMLDialogElement>();
@@ -25,7 +27,7 @@
     }),
   );
   let found = $derived(
-    fields.filter((f) => `${f.label} ${f.id}`.toLowerCase().includes(search.trim().toLowerCase())),
+    fields.filter((f) => `${named(f.label)} ${f.id}`.toLowerCase().includes(search.trim().toLowerCase())),
   );
 
   function own(id: string) {
@@ -42,7 +44,7 @@
     const wanted = path;
     void saves;
     let gone = false;
-    note = 'Loading…';
+    note = LOADING;
     // Skips the photos that are only passed on the way to another one.
     const timer = setTimeout(async () => {
       try {
@@ -51,7 +53,7 @@
         tags = read;
         note = '';
       } catch (e) {
-        if (!gone) note = String(e);
+        if (!gone) note = said(e);
       }
     }, 80);
     return () => {
@@ -83,7 +85,7 @@
     if (editing !== f.id) return; // cancelled, or the field is gone
     const typed = parse(f.edit, draft);
     if (!typed) {
-      problem = 'Enter date and time like 2026:05:31 14:30:00.';
+      problem = t('Enter date and time like 2026:05:31 14:30:00.');
       return;
     }
     editing = '';
@@ -117,26 +119,26 @@
 
 <dl>
   {#each rows as f (f.id)}
-    <dt>{f.label}</dt>
+    <dt>{named(f.label)}</dt>
     {#if editing === f.id}
       <dd>
         {#if f.edit === 'description'}
-          <textarea rows="4" aria-label={f.label} bind:value={draft} onkeydown={(e) => key(e, f)} onblur={() => finish(f)} {@attach start}></textarea>
+          <textarea rows="4" aria-label={named(f.label)} bind:value={draft} onkeydown={(e) => key(e, f)} onblur={() => finish(f)} {@attach start}></textarea>
         {:else}
-          <input class="edit" aria-label={f.label} aria-invalid={!!problem} bind:value={draft} onkeydown={(e) => key(e, f)} onblur={() => finish(f)} {@attach start} />
+          <input class="edit" aria-label={named(f.label)} aria-invalid={!!problem} bind:value={draft} onkeydown={(e) => key(e, f)} onblur={() => finish(f)} {@attach start} />
         {/if}
         {#if problem}<span class="problem" role="alert">{problem}</span>
-        {:else if f.edit === 'keywords'}<span class="tip">Separate keywords with commas.</span>
-        {:else if f.edit === 'artist'}<span class="tip">Separate several names with semicolons.</span>
-        {:else if f.edit === 'description'}<span class="tip">Shift+Enter starts a new line.</span>{/if}
+        {:else if f.edit === 'keywords'}<span class="tip">{t('Separate keywords with commas.')}</span>
+        {:else if f.edit === 'artist'}<span class="tip">{t('Separate several names with semicolons.')}</span>
+        {:else if f.edit === 'description'}<span class="tip">{t('Shift+Enter starts a new line.')}</span>{/if}
       </dd>
     {:else}
       <!-- With the keyboard, the button does the same as the double-click. -->
       <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-      <dd class={{ none: f.value === null, can: editable(f) }} title={editable(f) ? 'Double-click to edit' : undefined} ondblclick={() => edit(f)}>
-        <span class={{ changed: f.changed }}>{f.value ?? (note && !f.id.startsWith('@') ? '…' : f.changed ? 'Removed' : 'Not set')}</span>
+      <dd class={{ none: f.value === null, can: editable(f) }} title={editable(f) ? t('Double-click to edit') : undefined} ondblclick={() => edit(f)}>
+        <span class={{ changed: f.changed }}>{f.value ?? (note && !f.id.startsWith('@') ? '…' : f.changed ? t('Removed') : t('Not set'))}</span>
         {#if f.edit}
-          <button class="pencil" aria-label="Edit {f.label}" disabled={!editable(f)} onclick={() => edit(f)}>
+          <button class="pencil" aria-label={t('Edit {0}', named(f.label))} disabled={!editable(f)} onclick={() => edit(f)}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19zM13 7l4 4" /></svg>
           </button>
         {/if}
@@ -144,29 +146,29 @@
     {/if}
   {/each}
 </dl>
-{#if note && note !== 'Loading…'}<p role="alert">{note}</p>{/if}
-{#if !rows.length}<p>No fields chosen.</p>{/if}
+{#if note && note !== LOADING}<p role="alert">{note}</p>{/if}
+{#if !rows.length}<p>{t('No fields chosen.')}</p>{/if}
 
 {#if choosing}
   <dialog bind:this={dialog} aria-labelledby="fields-title" onclose={() => { choosing = false; search = ''; }}>
-    <h2 id="fields-title">Metadata fields</h2>
-    <input type="search" aria-label="Search fields" placeholder="Search" bind:value={search} />
+    <h2 id="fields-title">{t('Metadata fields')}</h2>
+    <input type="search" aria-label={t('Search fields')} placeholder={t('Search')} bind:value={search} />
     <ul>
       {#each found as f (f.id)}
         <li>
           <label>
             <input type="checkbox" checked={layout.fields.includes(f.id)} onchange={() => toggle(f.id)} />
-            <span>{f.label}{#if f.edit}<svg viewBox="0 0 24 24" role="img" aria-label="can be edited"><path d="M4 20l1-5L16 4l4 4L9 19zM13 7l4 4" /></svg>{/if}</span>
+            <span>{named(f.label)}{#if f.edit}<svg viewBox="0 0 24 24" role="img" aria-label={t('can be edited')}><path d="M4 20l1-5L16 4l4 4L9 19zM13 7l4 4" /></svg>{/if}</span>
             <span class="now">{own(f.id) ?? value(f, tags) ?? ''}</span>
           </label>
         </li>
       {:else}
-        <li>No field with this name in this photo.</li>
+        <li>{t('No field with this name in this photo.')}</li>
       {/each}
     </ul>
     <div class="actions">
-      <button onclick={() => (layout.fields = defaults().fields)}>Reset</button>
-      <button class="primary" onclick={() => dialog?.close()}>Done</button>
+      <button onclick={() => (layout.fields = defaults().fields)}>{t('Reset')}</button>
+      <button class="primary" onclick={() => dialog?.close()}>{t('Done')}</button>
     </div>
   </dialog>
 {/if}

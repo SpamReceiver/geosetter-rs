@@ -1,5 +1,6 @@
 import { LngLat, MercatorCoordinate } from 'maplibre-gl';
 import type { Aim, LatLon } from './api';
+import { t } from './i18n.svelte';
 
 type Ground = [lon: number, lat: number];
 
@@ -59,9 +60,9 @@ export function ahead(from: LatLon, degrees: number, view: LatLon): LatLon {
   return [p.lat, p.lng];
 }
 
-const COMPASS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'];
+const COMPASS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'] as const;
 
 export function formatDirection(degrees: number | null, magnetic: boolean) {
-  if (degrees === null) return 'Not set';
-  return `${Math.round(degrees) % 360}° ${COMPASS[Math.round(degrees / 45) % 8]}${magnetic ? ' (magnetic)' : ''}`;
+  if (degrees === null) return t('Not set');
+  return `${Math.round(degrees) % 360}° ${t(COMPASS[Math.round(degrees / 45) % 8])}${magnetic ? ` (${t('magnetic')})` : ''}`;
 }

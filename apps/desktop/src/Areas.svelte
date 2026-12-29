@@ -1,5 +1,6 @@
 <script lang="ts" module>
   import type { LatLon, Photo } from './api';
+  import { t } from './i18n.svelte';
   /** An unsaved change of a field: the text in the file, the new one and its values. */
   export type Edit = { label: string; was: string; now: string; values: string[] };
   /** `at`, `ele`, `taken` and the direction include unsaved changes. */
@@ -23,7 +24,7 @@
   };
   let { photo, saves, onedit, children }: Props = $props();
 
-  const TITLE = { preview: 'Preview', metadata: 'Metadata' };
+  const TITLE = { preview: 'Preview', metadata: 'Metadata' } as const;
   const MIN = { right: 200, bottom: 120 };
   /** Kept free for the map. */
   const MAP = { right: 260, bottom: 160 };
@@ -40,33 +41,33 @@
 </script>
 
 {#snippet area(name: Area, dock: Dock, paired: boolean)}
-  <section aria-label={TITLE[name]}>
+  <section aria-label={t(TITLE[name])} data-area={name}>
     <header>
-      <h2>{TITLE[name]}</h2>
+      <h2>{t(TITLE[name])}</h2>
       {#if name === 'metadata'}
-        <button class="text" disabled={!photo} onclick={() => (choosing = true)}>Fields</button>
+        <button class="text" disabled={!photo} onclick={() => (choosing = true)}>{t('Fields')}</button>
       {/if}
       {#if paired}
-        <button title="Swap the two areas" aria-label="Swap the two areas" onclick={() => layout.order.reverse()}>
+        <button title={t('Swap the two areas')} aria-label={t('Swap the two areas')} onclick={() => layout.order.reverse()}>
           <svg viewBox="0 0 24 24" aria-hidden="true" class={{ turned: dock === 'bottom' }}><path d="M8 20V5M4 9l4-4 4 4M16 4v15M12 15l4 4 4-4" /></svg>
         </button>
       {/if}
       {#if dock === 'right'}
-        <button title="Move below the map" aria-label="Move {TITLE[name]} below the map" onclick={() => (layout.dock[name] = 'bottom')}>
+        <button title={t('Move below the map')} aria-label={t('Move {0} below the map', t(TITLE[name]))} onclick={() => (layout.dock[name] = 'bottom')}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM4 14h16" /></svg>
         </button>
       {:else}
-        <button title="Move to the right of the map" aria-label="Move {TITLE[name]} to the right of the map" onclick={() => (layout.dock[name] = 'right')}>
+        <button title={t('Move to the right of the map')} aria-label={t('Move {0} to the right of the map', t(TITLE[name]))} onclick={() => (layout.dock[name] = 'right')}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM14 5v14" /></svg>
         </button>
       {/if}
-      <button title="Hide" aria-label="Hide {TITLE[name]}" onclick={() => (layout.shown[name] = false)}>
+      <button title={t('Hide')} aria-label={t('Hide {0}', t(TITLE[name]))} onclick={() => (layout.shown[name] = false)}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
       </button>
     </header>
     <div class="body">
       {#if !photo}
-        <p>Select a photo.</p>
+        <p>{t('Select a photo.')}</p>
       {:else if name === 'preview'}
         <Preview path={photo.path} name={photo.name} />
       {:else}
@@ -81,14 +82,14 @@
     <Splitter
       bind:value={layout.size[dock]} min={MIN[dock]} max={room[dock]} reset={defaults().size[dock]} after
       axis={dock === 'right' ? 'x' : 'y'}
-      label={dock === 'right' ? 'Width of the areas beside the map' : 'Height of the areas below the map'}
+      label={dock === 'right' ? t('Width of the areas beside the map') : t('Height of the areas below the map')}
     />
     <div class={['dock', dock]} style:flex-basis="{Math.min(room[dock], Math.max(MIN[dock], layout.size[dock]))}px">
       {#each inside(dock) as name, i (name)}
         {#if i}
           <Splitter
             bind:value={layout.share} min={20} max={80} reset={defaults().share} scale={100 / ((dock === 'right' ? height : width) || 1)}
-            axis={dock === 'right' ? 'y' : 'x'} label="Size of {TITLE[layout.order[0]]}, in percent"
+            axis={dock === 'right' ? 'y' : 'x'} label={t('Size of {0}, in percent', t(TITLE[layout.order[0]]))}
           />
         {/if}
         <div class="slot" style:flex-grow={inside(dock).length === 1 ? 1 : i ? 100 - layout.share : layout.share}>

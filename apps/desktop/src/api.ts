@@ -1,3 +1,4 @@
+import { t } from './i18n.svelte';
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -59,7 +60,7 @@ export async function pickFolder(): Promise<string | null> {
 }
 const TRACKS = ['gpx', 'kml', 'json', 'geojson', 'csv'];
 export async function pickTracks(): Promise<string[] | null> {
-  return open({ multiple: true, filters: [{ name: 'GPS tracks', extensions: TRACKS }] });
+  return open({ multiple: true, filters: [{ name: t('GPS tracks'), extensions: TRACKS }] });
 }
 export const isTrack = (path: string) => TRACKS.includes(path.split('.').at(-1)!.toLowerCase());
 /** Files or folders dragged from other programs. `onhover` tells whether they are over the window. */
@@ -70,7 +71,7 @@ export const onDrop = (onhover: (over: boolean) => void, ondrop: (paths: string[
     if (payload.type === 'drop') ondrop(payload.paths);
   });
 /** Not `window.confirm`: Tauri replaces it with one that returns a promise, which always counts as yes. */
-export const ask = (question: string, okLabel: string) => confirm(question, { title: 'geosetter-rs', kind: 'warning', okLabel });
+export const ask = (question: string, okLabel: string) => confirm(question, { title: 'geosetter-rs', kind: 'warning', okLabel, cancelLabel: t('Cancel') });
 /** Closing the window waits for `mayExit` and is called off if that says no. */
 export const beforeExit = (mayExit: () => Promise<boolean>) =>
   getCurrentWindow().onCloseRequested(async (event) => {

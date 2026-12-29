@@ -47,6 +47,10 @@ An independent project, not affiliated with or endorsed by GeoSetter. See [Ackno
 - The desktop app lists every change for review before it writes, can undo unsaved changes, asks before you exit or open another folder with unsaved changes, and shows progress and a busy mouse cursor while it reads or saves. The command line tool only previews unless told to write.
 - JPEG and TIFF are changed through a checked copy, and the first original is kept. Saving waits briefly if another program has the photo open. RAW files are never written; their data goes to an XMP sidecar. See [How files are written](#how-files-are-written).
 
+**English and German** (desktop app)
+
+- The app starts in the language of your system, and you can change it at the top of the window. This covers buttons, messages and the built-in help. Metadata names and values from ExifTool stay as they are. The command line tool speaks English.
+
 **Built-in help** (desktop app)
 
 - Choose **Help** or press F1 for searchable help that opens at the topic for the current step. It works without a network connection.
@@ -168,7 +172,7 @@ Needs Node 22 or newer, ExifTool on the `PATH` and the [Tauri prerequisites](htt
     npm ci
     npm run tauri dev
 
-The built-in help is `src/help.html`. `npm run check` fails if a button or field is missing from it, or if it names one that no longer exists.
+The built-in help is `src/help.html`, and `src/help.de.html` in German. The German texts of the app are in `src/de.ts`, by their English ones. `npm run check` fails if a text is not translated, if a button or field is missing from the help, or if the help names one that no longer exists.
 
 Run `npm run build` here once before using `cargo` on the whole workspace.
 
