@@ -7,14 +7,14 @@ type Field = {
   prefix?: string;
   suffix?: string;
   /** The field can be edited. This is its name for saving. */
-  edit?: 'taken' | 'title' | 'description' | 'keywords' | 'artist' | 'copyright' | 'city' | 'state' | 'country' | 'countryCode';
+  edit?: 'taken' | 'offset' | 'title' | 'description' | 'keywords' | 'artist' | 'copyright' | 'city' | 'state' | 'country' | 'countryCode';
 };
 
 /** What the metadata area can show, in this order. `@` marks what the app knows itself. */
 export const FIELDS: Field[] = [
   { id: '@name', label: 'File' },
   { id: '@taken', label: 'Taken', edit: 'taken' },
-  { id: '@offset', label: 'Time zone' },
+  { id: '@offset', label: 'Time zone', edit: 'offset' },
   { id: '@position', label: 'Position' },
   { id: '@altitude', label: 'Altitude' },
   { id: '@direction', label: 'Direction' },

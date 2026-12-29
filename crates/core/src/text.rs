@@ -106,6 +106,27 @@ const FIELDS: [Field; 9] = [
     },
 ];
 
+/// Country codes of ISO 3166-1, each with two letters and then with three.
+const COUNTRIES: &str = "\
+    ADAND AEARE AFAFG AGATG AIAIA ALALB AMARM AOAGO AQATA ARARG ASASM ATAUT AUAUS AWABW \
+    AXALA AZAZE BABIH BBBRB BDBGD BEBEL BFBFA BGBGR BHBHR BIBDI BJBEN BLBLM BMBMU BNBRN \
+    BOBOL BQBES BRBRA BSBHS BTBTN BVBVT BWBWA BYBLR BZBLZ CACAN CCCCK CDCOD CFCAF CGCOG \
+    CHCHE CICIV CKCOK CLCHL CMCMR CNCHN COCOL CRCRI CUCUB CVCPV CWCUW CXCXR CYCYP CZCZE \
+    DEDEU DJDJI DKDNK DMDMA DODOM DZDZA ECECU EEEST EGEGY EHESH ERERI ESESP ETETH FIFIN \
+    FJFJI FKFLK FMFSM FOFRO FRFRA GAGAB GBGBR GDGRD GEGEO GFGUF GGGGY GHGHA GIGIB GLGRL \
+    GMGMB GNGIN GPGLP GQGNQ GRGRC GSSGS GTGTM GUGUM GWGNB GYGUY HKHKG HMHMD HNHND HRHRV \
+    HTHTI HUHUN IDIDN IEIRL ILISR IMIMN ININD IOIOT IQIRQ IRIRN ISISL ITITA JEJEY JMJAM \
+    JOJOR JPJPN KEKEN KGKGZ KHKHM KIKIR KMCOM KNKNA KPPRK KRKOR KWKWT KYCYM KZKAZ LALAO \
+    LBLBN LCLCA LILIE LKLKA LRLBR LSLSO LTLTU LULUX LVLVA LYLBY MAMAR MCMCO MDMDA MEMNE \
+    MFMAF MGMDG MHMHL MKMKD MLMLI MMMMR MNMNG MOMAC MPMNP MQMTQ MRMRT MSMSR MTMLT MUMUS \
+    MVMDV MWMWI MXMEX MYMYS MZMOZ NANAM NCNCL NENER NFNFK NGNGA NINIC NLNLD NONOR NPNPL \
+    NRNRU NUNIU NZNZL OMOMN PAPAN PEPER PFPYF PGPNG PHPHL PKPAK PLPOL PMSPM PNPCN PRPRI \
+    PSPSE PTPRT PWPLW PYPRY QAQAT REREU ROROU RSSRB RURUS RWRWA SASAU SBSLB SCSYC SDSDN \
+    SESWE SGSGP SHSHN SISVN SJSJM SKSVK SLSLE SMSMR SNSEN SOSOM SRSUR SSSSD STSTP SVSLV \
+    SXSXM SYSYR SZSWZ TCTCA TDTCD TFATF TGTGO THTHA TJTJK TKTKL TLTLS TMTKM TNTUN TOTON \
+    TRTUR TTTTO TVTUV TWTWN TZTZA UAUKR UGUGA UMUMI USUSA UYURY UZUZB VAVAT VCVCT VEVEN \
+    VGVGB VIVIR VNVNM VUVUT WFWLF WSWSM XKXKX YEYEM YTMYT ZAZAF ZMZMB ZWZWE";
+
 const CHARSET: &str = "IPTC:CodedCharacterSet";
 const TAKEN: &str = "ExifIFD:DateTimeOriginal";
 /// Copies of the capture time in XMP.
@@ -226,10 +247,16 @@ fn plan_text(field: &Field, values: Vec<String>, sidecar: bool, have: &Stored, o
             // Without this mark ExifTool stores Latin letters only.
             let utf8 = have.get(CHARSET).is_some_and(|c| c[0] == "\u{1b}%G");
             let latin = |c: char| c.is_ascii() || ('\u{a0}'..='\u{ff}').contains(&c);
-            let fits = |v: &String| v.len() <= limit && (utf8 || v.chars().all(latin));
+            let least = if field.id == "countryCode" { limit } else { 0 };
+            let fits =
+                |v: &String| (least..=limit).contains(&v.len()) && (utf8 || v.chars().all(latin));
+            let copy = match field.id {
+                "countryCode" => values.iter().map(|v| three_letters(v)).collect(),
+                _ => values.clone(),
+            };
             // No copy is better than one that is cut off or outdated.
-            let values = match values.iter().all(fits) {
-                true => values.clone(),
+            let values = match copy.iter().all(fits) {
+                true => copy,
                 false => Vec::new(),
             };
             out.push(Set { key, values });
@@ -239,6 +266,14 @@ fn plan_text(field: &Field, values: Vec<String>, sidecar: bool, have: &Stored, o
         key: field.xmp,
         values,
     });
+}
+
+/// The country code that IPTC asks for, or the code itself if there is none.
+fn three_letters(code: &str) -> String {
+    let wanted = code.to_ascii_uppercase();
+    let mut codes = COUNTRIES.split(' ').map(|c| c.split_at(2));
+    let found = codes.find(|(two, _)| *two == wanted);
+    found.map_or(code, |(_, three)| three).to_owned()
 }
 
 /// `offset` replaces the UTC offset, for example `+02:00`.
@@ -391,6 +426,18 @@ mod tests {
             planned("title", &[&long], false, &have)[0],
             "-IPTC:ObjectName="
         );
+    }
+
+    #[test]
+    fn writes_country_codes_with_three_letters_to_iptc() {
+        let have = stored(&[("IPTC:Country-PrimaryLocationCode", "FRA")]);
+        let iptc = |code| planned("countryCode", &[code], false, &have)[0].clone();
+        assert_eq!(iptc("DE"), "-IPTC:Country-PrimaryLocationCode=DEU");
+        assert_eq!(iptc("AUT"), "-IPTC:Country-PrimaryLocationCode=AUT");
+        assert_eq!(iptc("QQ"), "-IPTC:Country-PrimaryLocationCode=");
+        assert_eq!(COUNTRIES.split(' ').filter(|c| c.len() == 5).count(), 250);
+        let xmp = &planned("countryCode", &["DE"], false, &have)[1];
+        assert_eq!(xmp, "-XMP-iptcCore:CountryCode=DE");
     }
 
     #[test]

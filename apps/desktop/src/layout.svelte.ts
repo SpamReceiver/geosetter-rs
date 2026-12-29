@@ -1,3 +1,5 @@
+import { FIELDS } from './fields';
+
 /** The areas next to the map: where they are, how large, and what they show. Kept between starts. */
 export type Area = 'preview' | 'metadata';
 export type Dock = 'right' | 'bottom';
@@ -40,7 +42,11 @@ export function restore(json: string | null) {
     if (Number.isFinite(old.size?.[dock])) out.size[dock] = old.size[dock];
   }
   if (Number.isFinite(old.share)) out.share = old.share;
-  if (Array.isArray(old.fields)) out.fields = old.fields.filter((f: unknown) => typeof f === 'string');
+  if (Array.isArray(old.fields)) {
+    // A tag chosen earlier may be part of a field now, such as Province-State of Region.
+    const field = (tag: string) => FIELDS.find((f) => f.id === tag || f.tags?.includes(tag))?.id ?? tag;
+    out.fields = [...new Set<string>(old.fields.filter((f: unknown) => typeof f === 'string').map(field))];
+  }
   return out;
 }
 
