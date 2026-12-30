@@ -74,11 +74,30 @@ jobs:
     timeout-minutes: 30
     steps: *test-steps
 
+  # No merge and no release while code scanning has open findings.
+  code-scanning:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read # see whether the scan is done
+      security-events: read # read the findings
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: bash .github/open-findings.sh "$COMMIT" "$PR" "$BASE"
+
   # The branch rule on main requires only this job, so jobs can be added or renamed freely.
   ci-passed:
     name: CI passed
     if: always()
-    needs: [format, oldest-rust, test]
+    needs: [format, oldest-rust, test, code-scanning]
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
