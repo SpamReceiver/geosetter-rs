@@ -3,3 +3,4 @@
 /apps/desktop/dist
 /apps/desktop/src-tauri/gen
 /apps/desktop/src-tauri/exiftool
+/apps/desktop/src-tauri/perl

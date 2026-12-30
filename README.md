@@ -70,7 +70,7 @@ An independent project, not affiliated with or endorsed by GeoSetter. See [Ackno
 
 **Platforms**
 
-- Windows: an installer that includes ExifTool. macOS and Linux: build from source.
+- Windows: an installer. Linux: a deb package and an AppImage. All include ExifTool. macOS: build from source.
 
 Not possible yet: exporting tracks or maps.
 
@@ -180,7 +180,24 @@ To build it on Windows:
     npm ci
     npm run installer
 
-The ExifTool version and checksum are pinned in `apps/desktop/get-exiftool.mjs`. The download site removes old versions after a while; then update both.
+The ExifTool version and the checksums for Windows and Linux are pinned in `apps/desktop/get-exiftool.mjs`. The download site removes old versions after a while; then update all of them.
+
+### Linux packages
+
+Both are for 64-bit PCs (x86-64) and bring their own ExifTool. They are built on Debian 12 and tried on Ubuntu 24.04 and 26.04; older systems are not supported.
+
+- **deb**, for Debian, Ubuntu, Linux Mint and other systems based on them: `sudo apt install ./geosetter-rs-<version>-x86_64-unknown-linux-gnu.deb`. The app is then in the menu. Remove it with `sudo apt remove geosetter-rs`.
+- **AppImage**, for other distributions or to try the app without installing it: make the file executable (`chmod +x <file>`) and start it. It is larger, because it contains the parts of the system that the app needs. If it says that FUSE is missing, start it with `--appimage-extract-and-run`.
+
+Neither updates itself. Security fixes for the web view that shows the window come with your system for the deb package, but only with a new release for the AppImage.
+
+Download them from the [releases](../../releases) after 0.5.0, or for a test build from the newest [Linux packages run](../../actions/workflows/linux.yml) (needs a GitHub login).
+
+To build them on Debian or Ubuntu, install the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/). The packages then need that version of the system or a newer one.
+
+    cd apps/desktop
+    npm ci
+    npm run linux
 
 ### From source
 
@@ -227,7 +244,7 @@ Every push to `main` and every pull request is checked for formatting, linted an
 
 1. Set the version in `Cargo.toml`, run `cargo check` to update `Cargo.lock`, and merge to `main`.
 2. Tag that commit: `git tag v0.5.0 && git push origin v0.5.0`
-3. The release workflow repeats all checks, builds the command line tool for each system and the Windows installer, and creates a **draft** release with checksums and build provenance.
+3. The release workflow repeats all checks, builds the command line tool for each system, the Windows installer and the Linux packages, and creates a **draft** release with checksums and build provenance.
 4. Try the files, then publish the draft on GitHub.
 
 ## Checking a download
@@ -237,7 +254,7 @@ No file is code-signed, so Windows and macOS cannot name a publisher and show a 
 - With the [GitHub command line tool](https://cli.github.com): `gh attestation verify <file> --repo SpamReceiver/geosetter-rs`
 - Or compare the file's SHA-256 checksum with `SHA256SUMS` in the release. In PowerShell: `Get-FileHash <file>`. This finds a damaged download, but not a release that was tampered with.
 
-ExifTool in the installer comes unchanged from its author. Report a file that looks wrong as described in [SECURITY.md](SECURITY.md).
+ExifTool in the installer and the Linux packages comes unchanged from its author. Report a file that looks wrong as described in [SECURITY.md](SECURITY.md).
 
 Privacy: the app loads maps and looks up places on the internet, and sends no photos. The [privacy statement](PRIVACY.md) lists every connection.
 
@@ -253,4 +270,4 @@ The icons in the desktop app are from [Lucide](https://lucide.dev), under the [I
 
 ## Licence
 
-Apache 2.0. ExifTool is a separate program under its own licence; the Windows installer includes it unchanged, with its licence files.
+Apache 2.0. ExifTool is a separate program under its own licence; the Windows installer and the Linux packages include it unchanged, with its licence. The AppImage also contains Perl and system libraries from Debian, with their licence files.

@@ -162,12 +162,18 @@ struct Tie(Child);
 impl Tie {
     /// `sh` passes the commands on. When this program ends, so does its input, and it tells ExifTool to end.
     fn spawn(mut command: Command) -> std::io::Result<(Child, ChildStdin, Self)> {
-        let mut relay = Command::new("sh")
+        let mut relay = Command::new("sh");
+        relay
             .args(["-c", "cat; printf '\\n-stay_open\\nFalse\\n'"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()?;
+            .stderr(Stdio::null());
+        // An AppImage makes its own libraries known this way. They can be too old for programs of the system.
+        if std::env::var_os("APPDIR").is_some() {
+            relay.env_remove("LD_LIBRARY_PATH");
+            command.env_remove("LD_LIBRARY_PATH");
+        }
+        let mut relay = relay.spawn()?;
         let gone = || std::io::Error::other("no pipe");
         let input = relay.stdin.take().ok_or_else(gone)?;
         let output = relay.stdout.take().ok_or_else(gone)?;
