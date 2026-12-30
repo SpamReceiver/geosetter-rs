@@ -23,6 +23,7 @@
   import RadarIcon from '@lucide/svelte/icons/radar';
   import RouteIcon from '@lucide/svelte/icons/route';
   import SaveIcon from '@lucide/svelte/icons/save';
+  import Settings2Icon from '@lucide/svelte/icons/settings-2';
   import SignpostIcon from '@lucide/svelte/icons/signpost';
   import StarIcon from '@lucide/svelte/icons/star';
   import TablePropertiesIcon from '@lucide/svelte/icons/table-properties';
@@ -33,6 +34,8 @@
   import { layout } from './layout.svelte';
   import { session } from './session.svelte';
   import Columns from './Columns.svelte';
+  import { hasPlaceName, lines } from './details';
+  import Details from './Details.svelte';
   import Favorites from './Favorites.svelte';
   import Help from './Help.svelte';
   import Map from './Map.svelte';
@@ -81,6 +84,7 @@
   let help = $state(''); // the open help topic
   let styling = $state(false);
   let timing = $state(false);
+  let detailing = $state(false); // choosing what stands under the photos
   // Places found for photos, for the person to confirm. `moved` if the photos just got a new position.
   let naming = $state.raw<{ photos: Found[]; nowhere: number; moved: boolean } | null>(null);
   let matching = $state.raw<(Loaded & { names: string }) | null>(null);
@@ -654,7 +658,7 @@
   function openHelp() {
     const searching = document.activeElement?.closest('.search');
     const reading = document.activeElement?.closest('[data-area="metadata"]');
-    help = matching || asked ? 'track' : timing ? 'times' : naming ? 'names' : styling ? 'style' : reviewing ? 'save' : searching ? 'search' : aiming ? 'direction' : reading ? 'areas' : 'start';
+    help = matching || asked ? 'track' : timing ? 'times' : naming ? 'names' : styling ? 'style' : detailing ? 'list' : reviewing ? 'save' : searching ? 'search' : aiming ? 'direction' : reading ? 'areas' : 'start';
   }
 
   function key(e: KeyboardEvent) {
@@ -821,7 +825,8 @@
   </header>
 
   <aside aria-label={t('Photos')} bind:this={list}>
-    <p><strong>{rest ? t('{0} of {1} photos', photos.length, photos.length + rest) : count(photos.length)}</strong> <span>{t('{0} selected', selected.length)}</span></p>
+    <p><strong>{rest ? t('{0} of {1} photos', photos.length, photos.length + rest) : count(photos.length)}</strong> <span>{t('{0} selected', selected.length)}</span>
+      <button class="choose" title={t('Details under the photos')} aria-label={t('Details under the photos')} onclick={() => (detailing = true)}><Settings2Icon size={16} /></button></p>
     {#if rest}<button class="filter" onclick={openRest}>{t('Read the other {0}', rest)}</button>{/if}
     <button class="filter" aria-pressed={session.onlyUnplaced} disabled={!photos.length && !session.onlyUnplaced} onclick={toggleUnplaced}>
       {t('Only without location ({0})', unplaced.size)}
@@ -834,12 +839,21 @@
           <button
             class="photo"
             data-path={p.path}
+            title={p.name}
             aria-pressed={selected.includes(p.path)}
             onpointerdown={(e) => carry(e, p.path)}
             onclick={(e) => { (e.shiftKey ? pickRange : pick)(p.path, e.ctrlKey || e.metaKey); follow(); }}
           >
-            <Thumb path={p.path} />
-            <span class="name">{p.name}</span>
+            <span class="picture">
+              <Thumb path={p.path} />
+              <span class="has">
+                {#if p.at}<span role="img" title={t('Has a position')} aria-label={t('Has a position')}><MapPinIcon size={13} /></span>{/if}
+                {#if hasPlaceName(p)}<span role="img" title={t('Has place names')} aria-label={t('Has place names')}><SignpostIcon size={13} /></span>{/if}
+                {#if p.direction !== null}<span role="img" title={t('Has a direction')} aria-label={t('Has a direction')}><CompassIcon size={13} /></span>{/if}
+              </span>
+            </span>
+            {#if layout.details.includes('name')}<span class="name">{p.name}</span>{/if}
+            {#each lines(p, layout.details) as line, i (i)}<span class="detail" title={line}>{line}</span>{/each}
             {#if p.error}<span class="tag warn" title={said(p.error)}>{t('Unreadable')}</span>
             {:else if p.changed}<span class="tag warn">{t('Changed')}</span>
             {:else if !p.at}<span class="tag">{t('Not placed')}</span>{/if}
@@ -894,6 +908,10 @@
 
 {#if timing}
   <Times photos={toMatch} {focused} onapply={setTimes} onhelp={openHelp} onclose={() => (timing = false)} />
+{/if}
+
+{#if detailing}
+  <Details onclose={() => (detailing = false)} />
 {/if}
 
 {#if naming}
@@ -955,7 +973,8 @@
   .count { font-variant-numeric: tabular-nums; }
   progress { width: min(320px, 30vw); height: 10px; accent-color: var(--accent); }
   aside { grid-area: side; overflow: auto; background: var(--panel); padding: 0 6px 0 12px; }
-  aside p { display: flex; justify-content: space-between; }
+  aside p { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .choose { display: grid; place-items: center; min-height: 30px; padding: 0 7px; }
   aside p span { color: var(--muted); }
   .stop { border: 1px solid currentColor; }
   .filter { width: 100%; margin-bottom: 12px; border: 1px solid var(--muted); }
@@ -996,6 +1015,12 @@
   .photo { -webkit-user-select: none; user-select: none; scroll-margin: 10px; display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 3px; text-align: left; font-weight: 400; font-size: 13px; }
   .photo[aria-pressed='true'] { outline: 3px solid var(--sel); background: transparent; }
   .name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .detail { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; color: var(--muted); font-size: 12px; line-height: 1.3; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+  .picture { position: relative; }
+  /* On a plate of its own, so that the icons can be told on any photo. */
+  .has { position: absolute; right: 3px; bottom: 3px; display: flex; gap: 3px; padding: 2px 3px; border-radius: 4px; background: var(--panel); color: var(--ink); }
+  .has:not(:has(span)) { display: none; }
+  .has span { display: grid; }
   .tag { color: var(--muted); }
   .warn { background: var(--warn); color: var(--warnink); border-radius: 3px; padding: 0 4px; align-self: start; }
   .carried { position: fixed; z-index: 10; margin: 14px 0 0 14px; padding: 6px 12px; border-radius: 6px; background: var(--ink); color: var(--panel); font-weight: 600; pointer-events: none; }
