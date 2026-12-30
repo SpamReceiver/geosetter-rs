@@ -305,6 +305,26 @@ export const de = {
   'One screen pixel per photo pixel (1)': 'Ein Bildschirmpixel pro Fotopixel (1)',
   'Actual size': 'Originalgröße',
 
+  // About
+  'About geosetter-rs': 'Über geosetter-rs',
+  'Version, licence and credits of the app': 'Version, Lizenz und Danksagungen der App',
+  'Records where your photos were taken. Free and open source, under the Apache 2.0 licence.': 'Hält fest, wo Ihre Fotos aufgenommen wurden. Kostenlos und quelloffen, unter der Lizenz Apache 2.0.',
+  Version: 'Version',
+  ExifTool: 'ExifTool',
+  'Project page': 'Projektseite',
+  'Report a problem': 'Problem melden',
+  Licence: 'Lizenz',
+  'Privacy statement': 'Datenschutzerklärung',
+  'Thanks to': 'Dank an',
+  'Friedemann Schmidt, whose Windows program GeoSetter is the model for this app. This is an independent project: it contains no GeoSetter code and is not affiliated with GeoSetter.':
+    'Friedemann Schmidt, dessen Windows-Programm GeoSetter das Vorbild für diese App ist. Dies ist ein unabhängiges Projekt: Es enthält keinen Code von GeoSetter und ist nicht mit GeoSetter verbunden.',
+  'by Phil Harvey, reads and writes the photo data': 'von Phil Harvey, liest und schreibt die Daten der Fotos',
+  'map data and place search, © OpenStreetMap contributors': 'Kartendaten und Ortssuche, © OpenStreetMap-Mitwirkende',
+  'place names, CC BY 4.0, selected and shortened': 'Ortsnamen, CC BY 4.0, ausgewählt und gekürzt',
+  'draws the map': 'zeichnet die Karte',
+  'shows the window': 'zeigt das Fenster an',
+  'icons, ISC and MIT licences': 'Symbole, Lizenzen ISC und MIT',
+
   // Help
   Topics: 'Themen',
   'Search the help': 'Hilfe durchsuchen',
@@ -493,6 +513,9 @@ export const messages: Record<string, string> = {
   'KML track has unequal numbers of times and coordinates': 'der KML-Track hat unterschiedlich viele Zeiten und Koordinaten',
   'bad KML coordinate {0}': 'ungültige KML-Koordinate {0}',
   'coordTimes length differs from coordinates': 'coordTimes und coordinates sind unterschiedlich lang',
+
+  // Web pages
+  'cannot open the browser: {0}': 'der Browser lässt sich nicht öffnen: {0}',
 
   // Place search
   'the address of the search service is not valid': 'die Adresse des Suchdienstes ist ungültig',

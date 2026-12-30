@@ -1,5 +1,7 @@
 import { t } from './i18n.svelte';
+import pages from './pages.json';
 import { Channel, invoke } from '@tauri-apps/api/core';
+import { getVersion } from '@tauri-apps/api/app';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { confirm, open } from '@tauri-apps/plugin-dialog';
@@ -130,3 +132,8 @@ export const findPlace = (text: string, service: string, language: string) =>
   invoke<Place[]>('find_place', { text, service, language });
 /** The names of the places at these positions, null where no place is near. They are part of the app, so nothing is sent. */
 export const placeNames = (at: LatLon[], language: string) => invoke<(Names | null)[]>('place_names', { at, language });
+export const appVersion = () => getVersion();
+export const exiftoolVersion = () => invoke<string>('exiftool_version');
+/** The web pages that the app can show in the browser. */
+export type Page = keyof typeof pages;
+export const openPage = (page: Page) => invoke<void>('open_page', { page });
