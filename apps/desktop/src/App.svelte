@@ -290,9 +290,9 @@
     else selected = [...selected, path];
   }
 
-  /** The map moves to the photo selected last, if the person wants that. */
+  /** The map zooms to the selected photos, unless the person switched that off. */
   function follow() {
-    if (session.follow && focused?.at) map.center(focused.at);
+    if (session.zoomToSelected) map.fit(selected, true);
   }
 
   // Selects every listed photo from the anchor to this one, which comes last and so becomes the focused photo.
@@ -747,8 +747,8 @@
     </div>
     <div class="buttons" role="group" aria-label={t('Quick zoom')}>
         <button
-          role="switch" aria-checked={session.follow} title={t('Follow photo: move the map to each photo you select in the list')}
-          onclick={() => { session.follow = !session.follow; follow(); }}
+          role="switch" aria-checked={session.zoomToSelected} title={t('Follow photo: zoom the map to the photos you select in the list')}
+          onclick={() => { session.zoomToSelected = !session.zoomToSelected; follow(); }}
         ><LocateFixedIcon size={16} /><span class="label">{t('Follow photo')}</span></button>
         <button title={t('Zoom to all: show all placed photos on the map')} onclick={() => map.fit()}><MaximizeIcon size={16} /><span class="label">{t('Zoom to all')}</span></button>
         <button disabled={!selected.length} title={t('Zoom to selection: show the selected photos on the map')} onclick={() => map.fit(selected)}><FocusIcon size={16} /><span class="label">{t('Zoom to selection')}</span></button>
