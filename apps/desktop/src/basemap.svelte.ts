@@ -1,4 +1,4 @@
-import type { StyleSpecification } from 'maplibre-gl';
+import type { ExpressionSpecification, StyleSpecification } from 'maplibre-gl';
 import type { Text } from './i18n.svelte';
 
 /** The background of the maps. Kept between starts. */
@@ -42,6 +42,17 @@ export const styles: Style[] = [
       14,
     ),
   },
+];
+
+/**
+ * The text of a map label in a language, or as the place itself writes it where the map has no such name.
+ * Names in another script are added, so that they can be compared with signs on the spot.
+ */
+export const label = (language: string, separator: string): ExpressionSpecification => [
+  'case',
+  ['has', 'name:nonlatin'],
+  ['concat', ['coalesce', ['get', `name:${language}`], ['get', 'name:latin']], separator, ['get', 'name:nonlatin']],
+  ['coalesce', ['get', `name:${language}`], ['get', 'name']],
 ];
 
 /** Says what is wrong with the address of an own map, or nothing. */
