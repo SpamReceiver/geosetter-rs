@@ -13,7 +13,8 @@ while true; do
   scan=$(gh api "$repo/actions/runs?head_sha=$commit&event=dynamic&per_page=100" |
     jq -r --arg branch "$branch" '[.workflow_runs[] | select(.path == "dynamic/github-code-scanning/codeql" and .head_branch == $branch)][0]
       | if . then "\(.status) \(.conclusion) \(.updated_at)" else "missing" end')
-  echo "scan of $commit: $scan"
+  [ "$scan" = "${last:-}" ] || echo "scan of $commit: $scan"
+  last=$scan
   case "$scan" in
     "completed success "*) scanned=${scan##* }; break ;;
     completed*) echo "::error::The code scan did not succeed. Run it again, then this job."; exit 1 ;;
