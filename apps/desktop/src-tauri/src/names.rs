@@ -12,6 +12,8 @@ const REACH: f64 = 30.0;
 /// The largest radius that a place is taken to have. More would give the suburbs of one country
 /// or state to the big city in the next.
 const LARGEST: f64 = 10.0;
+/// How many places to offer. The closest one of each country comes on top of these.
+const OFFERED: usize = 8;
 const KM_PER_DEGREE: f64 = 111.2;
 
 /// A name in English and, if it differs, in German.
@@ -125,16 +127,32 @@ impl Places {
         }
     }
 
-    /// The place whose edge is closest. Without borders of cities, that is a good guess, not more.
-    pub fn near(&self, (lat, lon): (f64, f64), language: &str) -> Option<Names> {
+    /// The places whose edges are closest, the closest one first. Without borders of cities, it is a good
+    /// guess, not more. So the others are there to choose from, with every country in reach.
+    pub fn near(&self, (lat, lon): (f64, f64), language: &str) -> Vec<Names> {
         let span = (REACH + LARGEST) / KM_PER_DEGREE;
         let from = self.cities.partition_point(|c| c.lat < lat - span);
         let to = self.cities.partition_point(|c| c.lat <= lat + span);
-        let (_, city) = self.cities[from..to]
+        let mut close: Vec<_> = self.cities[from..to]
             .iter()
             .map(|c| (distance((lat, lon), (c.lat, c.lon)) - c.radius, c))
             .filter(|(edge, _)| *edge <= REACH)
-            .min_by(|a, b| a.0.total_cmp(&b.0))?;
+            .collect();
+        close.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut found: Vec<Names> = Vec::new();
+        for (_, city) in close {
+            let Some(names) = self.names(city, language) else {
+                continue;
+            };
+            let country_known = found.iter().any(|f| f.country_code == names.country_code);
+            if (found.len() < OFFERED || !country_known) && !found.contains(&names) {
+                found.push(names);
+            }
+        }
+        found
+    }
+
+    fn names(&self, city: &City, language: &str) -> Option<Names> {
         let country = self.countries.get(city.region.split('.').next()?)?;
         Some(Names {
             city: city.name.get(language),
@@ -162,7 +180,8 @@ mod tests {
     use super::*;
 
     fn found(places: &Places, at: (f64, f64), language: &str) -> String {
-        places.near(at, language).map_or_else(String::new, |n| {
+        let first = places.near(at, language).into_iter().next();
+        first.map_or_else(String::new, |n| {
             let state = n.state.unwrap_or_default();
             [n.city, state, n.country, n.country_code].join(", ")
         })
@@ -188,6 +207,24 @@ mod tests {
         // A place without a region, on the other side of 180 degrees.
         assert_eq!(at((-17.0, -179.95)), "Dateline, , Fiji, FJI");
         assert_eq!(at((0.0, 0.0)), "");
+    }
+
+    #[test]
+    fn offers_the_places_around() {
+        let cities = |at| {
+            let near = Places::included().near(at, "en");
+            near.into_iter().map(|n| n.city).collect::<Vec<_>>()
+        };
+        // Kreuzlingen in Switzerland, right at the border to Konstanz in Germany.
+        let border = cities((47.65, 9.175));
+        assert_eq!(border[0], "Konstanz");
+        assert!(border.contains(&"Kreuzlingen".to_owned()), "{border:?}");
+        // Basel has many suburbs, but the other countries are there too.
+        let near = Places::included().near((47.5596, 7.5886), "en");
+        for code in ["CHE", "DEU", "FRA"] {
+            assert!(near.iter().any(|n| n.country_code == code), "{near:?}");
+        }
+        assert!(cities((0.0, -30.0)).is_empty());
     }
 
     #[test]

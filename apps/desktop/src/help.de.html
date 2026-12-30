@@ -140,7 +140,7 @@
   <ul>
     <li>Fotos außerhalb des Tracks oder in einer langen Lücke bleiben, wie sie sind. <b>Lücken im Track füllen bis</b> legt fest, wie lang eine Lücke sein darf.</li>
     <li>Fotos, die schon eine Position haben, behalten sie, außer wenn Sie <b>Vorhandene Position von … ersetzen</b> ankreuzen.</li>
-    <li>Position und Höhe werden geschrieben. Die Aufnahmezeit im Foto wird nicht korrigiert. Siehe dafür <a href="#times">Die Aufnahmezeiten korrigieren</a>.</li>
+    <li>Position und Höhe werden geschrieben. Wenn ein Foto schon <a href="#names">Ortsnamen</a> hat, bietet die App an, auch sie zu aktualisieren. Die Aufnahmezeit im Foto wird nicht korrigiert. Siehe dafür <a href="#times">Die Aufnahmezeiten korrigieren</a>.</li>
   </ul>
   <h3>Trackdateien</h3>
   <ul>
@@ -222,15 +222,18 @@
   <p>Die App kann aus der Position eines Fotos Stadt, Region und Land ermitteln und darin speichern. Andere Programme finden das Foto dann über diese Namen.</p>
   <ol>
     <li>Wählen Sie Fotos aus, die eine Position haben.</li>
-    <li>Wählen Sie <b>Ortsnamen ergänzen</b> über der Karte. Wenn Fotos schon andere Namen haben, fragt die App nach: <b>Ersetzen</b> überschreibt sie, <b>Behalten</b> lässt diese Fotos, wie sie sind.</li>
-    <li>Prüfen Sie die Namen. <b>Prüfen und speichern</b> zeigt die Liste. Bis Sie speichern, nimmt <b>Letzte Änderung rückgängig</b> sie zurück.</li>
+    <li>Wählen Sie <b>Ortsnamen ergänzen</b> über der Karte. Ein Fenster zeigt die gefundenen Namen neben den bisherigen. Fotos mit denselben Namen teilen sich eine Zeile.</li>
+    <li>Wenn ein Name nicht stimmt, wählen Sie unter <b>Neue Ortsnamen</b> einen anderen Ort in der Nähe oder <b>Nicht ändern</b>.</li>
+    <li>Wählen Sie <b>Diese Namen verwenden</b>. Bis Sie mit <b>Prüfen und speichern</b> speichern, nimmt <b>Letzte Änderung rückgängig</b> sie zurück.</li>
   </ol>
   <ul>
-    <li>Die App nimmt den nächsten Ort und berücksichtigt dabei die Größe von Städten. Die Grenzen kennt sie nicht. Am Rand einer Stadt oder eines Landes kann sie den Nachbarn wählen.</li>
-    <li>Um einen Namen zu korrigieren, <a href="#areas">bearbeiten Sie ihn</a>: <b>Stadt</b>, <b>Region</b>, <b>Land</b> oder <b>Ländercode</b>. Wenn Sie das Land ändern, ändern Sie auch seinen Code.</li>
+    <li>Die App schlägt den nächsten Ort vor und berücksichtigt dabei die Größe von Städten. Die Grenzen kennt sie nicht. Am Rand einer Stadt oder eines Landes kann sie den Nachbarn vorschlagen. Die Liste enthält dann auch Orte auf der anderen Seite.</li>
+    <li>Wenn ein Foto schon die Namen eines dieser Orte hat, schlägt <b>Ortsnamen ergänzen</b> vor, sie zu behalten.</li>
+    <li>Wenn der richtige Ort nicht in der Liste steht, <a href="#areas">bearbeiten Sie die Namen</a>: <b>Stadt</b>, <b>Region</b>, <b>Land</b> oder <b>Ländercode</b>. Wenn Sie das Land ändern, ändern Sie auch seinen Code.</li>
     <li>Wenn es im Umkreis von etwa 30 km keinen Ort gibt, zum Beispiel auf See, bekommt das Foto keine Namen.</li>
     <li>Die Namen stehen in der Sprache der App, wenn sie darin bekannt sind. Sonst stehen sie so da, wie der Ort selbst oder GeoNames sie schreibt.</li>
-    <li>Wenn Sie ein Foto verschieben, fallen noch nicht gespeicherte Namen weg, weil sie zur alten Position gehören. Schon gespeicherte bleiben, bis Sie wieder <b>Ortsnamen ergänzen</b> wählen.</li>
+    <li>Wenn Fotos mit Ortsnamen eine andere Position bekommen, öffnet sich dasselbe Fenster, auch beim Abgleich mit einem Track. <b>Diese Namen verwenden</b> aktualisiert die Namen, <b>Alte Namen behalten</b> ändert nur die Position. <b>Letzte Änderung rückgängig</b> nimmt Position und Namen zusammen zurück. Fotos ohne Ortsnamen bleiben ohne.</li>
+    <li>Wenn es bei der neuen Position keinen bekannten Ort gibt, behält das Foto seine gespeicherten Namen.</li>
   </ul>
   <p>Die Namen sind Teil der App. Deshalb funktioniert das ohne Internet, und keine Position wird gesendet. Sie stammen von <a href="https://www.geonames.org">GeoNames</a> unter der Lizenz <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> und wurden für diese App ausgewählt und gekürzt.</p>
 </section>
