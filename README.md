@@ -1,6 +1,6 @@
 # geosetter-rs
 
-Cross-platform photo geotagging in Rust. Early prototype: core library, command line tool and a first desktop app.
+Cross-platform photo geotagging in Rust: a desktop app, a command line tool and a core library.
 
 An independent project, not affiliated with or endorsed by GeoSetter. See [Acknowledgements](#acknowledgements).
 
@@ -171,7 +171,7 @@ To find a spot, type a place, an address or coordinates into the field on the ma
 
 It installs for the current user, needs no administrator rights and brings its own ExifTool. Remove it under **Settings > Apps** in Windows.
 
-Download it from the [releases](../../releases). For a test build, or if there is no release yet, open the newest [Windows installer run](../../actions/workflows/installer.yml) and download the artifact (needs a GitHub login). The installer is not code-signed, so Windows warns before it starts: choose **More info**, then **Run anyway**. You can [check the download](#checking-a-download) first.
+Download it from the [releases](../../releases). For a test build, open the newest [Windows installer run](../../actions/workflows/installer.yml) and download the artifact (needs a GitHub login). The installer is not code-signed, so Windows warns before it starts: choose **More info**, then **Run anyway**. You can [check the download](#checking-a-download) first.
 
 To build it on Windows:
 
