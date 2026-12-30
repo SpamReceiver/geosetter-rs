@@ -760,9 +760,10 @@ fn find_place(
         .map_err(|e| format!("{e:#}"))
 }
 
-/// The names of the places at these positions; `None` where no place is near. Nothing is sent.
+/// The names of the places around each position, the best guess first; none where no place is near.
+/// Nothing is sent.
 #[tauri::command(async)]
-fn place_names(at: Vec<(f64, f64)>, language: String) -> Vec<Option<names::Names>> {
+fn place_names(at: Vec<(f64, f64)>, language: String) -> Vec<Vec<names::Names>> {
     let places = names::Places::included();
     at.into_iter().map(|p| places.near(p, &language)).collect()
 }

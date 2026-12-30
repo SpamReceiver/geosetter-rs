@@ -38,6 +38,7 @@
   import Map from './Map.svelte';
   import Menu from './Menu.svelte';
   import MapStyle from './MapStyle.svelte';
+  import PlaceNames, { type Found } from './PlaceNames.svelte';
   import Search from './Search.svelte';
   import Match from './Match.svelte';
   import Thumb from './Thumb.svelte';
@@ -48,6 +49,8 @@
   // `remove` takes the old location out, `at` is a new position, `view` a new view point,
   // `undirect` takes only the old direction out, `texts` the edited metadata fields.
   type Pending = Record<string, { remove?: boolean; undirect?: boolean; at?: LatLon; ele?: number | null; view?: LatLon; texts?: Record<string, Edit> }>;
+
+  type Moved = { path: string; at: LatLon; ele: number | null };
 
   /** The names of places with their labels, the most precise first. */
   const NAMES: [keyof Names, Text][] = [['city', 'City'], ['state', 'Region'], ['country', 'Country'], ['countryCode', 'Country code']];
@@ -78,6 +81,8 @@
   let help = $state(''); // the open help topic
   let styling = $state(false);
   let timing = $state(false);
+  // Places found for photos, for the person to confirm. `moved` if the photos just got a new position.
+  let naming = $state.raw<{ photos: Found[]; nowhere: number; moved: boolean } | null>(null);
   let matching = $state.raw<(Loaded & { names: string }) | null>(null);
   // A CSV file whose columns the person is asked for. `answer` gets null if they cancel.
   let asked = $state.raw<{ path: string; layout: Layout; files: number; skippable: boolean; answer: (columns: CsvColumns | null) => void } | null>(null);
@@ -336,8 +341,71 @@
   }
 
   function move(paths: string[], to: { at: LatLon; ele: number | null }) {
+    relocate(paths.map((path) => ({ path, ...to })));
+  }
+
+  /** Gives photos new positions, and asks for the new names of places if they have some. */
+  function relocate(moves: Moved[]) {
     past = [...past, pending];
-    pending = { ...pending, ...Object.fromEntries(paths.map((path) => [path, { ...unnamed(pending[path]), ...to }])) };
+    pending = { ...pending, ...Object.fromEntries(moves.map(({ path, at, ele }) => [path, { ...pending[path], at, ele }])) };
+    const paths = moves.map((m) => m.path);
+    const named = shown.filter((p) => paths.includes(p.path) && NAMES.some(([id]) => nameOf(p, id)));
+    if (named.length) void findNames(named, true);
+  }
+
+  const nameOf = (p: (typeof shown)[number], id: keyof Names) => p.texts[id]?.now ?? p.names[id] ?? '';
+
+  /** Looks up the places around photos and shows them in a box, so that the person can confirm or choose. */
+  async function findNames(wanted: typeof shown, moved: boolean) {
+    busy = 'Looking up place names…';
+    try {
+      const found = await placeNames(wanted.map((p) => p.at!), i18n.language);
+      const nowhere = wanted.filter((_, i) => !found[i].length);
+      if (moved && nowhere.length) {
+        // Names that were looked up for the old position and never saved are wrong now.
+        pending = { ...pending, ...Object.fromEntries(nowhere.map(({ path }) => [path, unnamed(pending[path])])) };
+      }
+      const photos = wanted.flatMap((p, i) => {
+        const now = { city: nameOf(p, 'city'), state: nameOf(p, 'state') || null, country: nameOf(p, 'country'), countryCode: nameOf(p, 'countryCode') };
+        return found[i].length ? [{ path: p.path, name: p.name, now, near: found[i] }] : [];
+      });
+      if (photos.length) naming = { photos, nowhere: nowhere.length, moved };
+      else message = noPlace(nowhere.length, moved);
+    } catch (e) {
+      message = said(e);
+    } finally {
+      busy = '';
+    }
+  }
+
+  const noPlace = (photos: number, moved: boolean) =>
+    moved
+      ? plural(photos, '1 photo has no known place nearby and keeps its saved place names.', '{0} photos have no known place nearby and keep their saved place names.')
+      : plural(photos, '1 photo has no known place nearby.', '{0} photos have no known place nearby.');
+
+  /** Takes the names that the person confirmed. After a move they belong to the same step as the position. */
+  function useNames(chosen: { path: string; names: Names }[]) {
+    const { moved } = naming!;
+    let next = pending;
+    for (const { path, names } of chosen) next = withNames(next, path, names);
+    const changed = chosen.filter(({ path }) => next[path] !== pending[path]).length;
+    if (changed && !moved) past = [...past, pending];
+    pending = next;
+    message = changed ? t('Place names changed for {0}. Nothing is written until you save.', count(changed)) : t('No place names were changed.');
+  }
+
+  function withNames(changes: Pending, path: string, names: Names) {
+    const photo = photos.find((p) => p.path === path)!;
+    const old = changes[path]?.remove ? {} : photo.names;
+    for (const [id, label] of NAMES) {
+      const edit = changes[path]?.texts?.[id];
+      const name = names[id] ?? '';
+      // A name inside a RAW file cannot be removed, and trying it would keep the photo from being saved.
+      if (!name && photo.fixed) continue;
+      if (name === (edit?.now ?? old[id] ?? '')) continue;
+      changes = withText(changes, path, id, { label, was: old[id] ?? '', now: name, values: name ? [name] : [], found: true });
+    }
+    return changes;
   }
 
   /** Without the names that were looked up for the old position. */
@@ -435,46 +503,10 @@
     pending = next;
   }
 
-  /** Looks up the names of the places where the selected photos were taken. */
-  async function addNames() {
+  function addNames() {
     aiming = false;
-    const wanted = placed;
-    busy = 'Looking up place names…';
-    try {
-      const found = await placeNames(wanted.map((p) => p.at!), i18n.language);
-      const edits = wanted.flatMap((p, i) => {
-        const names = found[i];
-        if (!names) return [];
-        const now = (id: keyof Names) => p.texts[id]?.now ?? p.names[id] ?? '';
-        // A region of another place must not stay where the new one has none.
-        const changed = NAMES.filter(([id]) => now(id) !== (names[id] ?? ''));
-        return [{ path: p.path, old: p.names, names, changed, differs: changed.some(([id]) => now(id)) }];
-      });
-      const differing = edits.filter((e) => e.differs).length;
-      const question = plural(differing, '1 photo already has other place names. Replace them?', '{0} photos already have other place names. Replace them?');
-      const replace = !!differing && (await ask(question, t('Replace'), t('Keep')));
-      let next = pending;
-      const named = edits.filter((e) => e.changed.length && (replace || !e.differs));
-      for (const { path, old, names, changed } of named) {
-        for (const [id, label] of changed) {
-          const name = names[id] ?? '';
-          next = withText(next, path, id, { label, was: old[id] ?? '', now: name, values: name ? [name] : [], found: true });
-        }
-      }
-      if (named.length) {
-        past = [...past, pending];
-        pending = next;
-      }
-      const nowhere = found.filter((n) => !n).length;
-      message = [
-        named.length ? t('Place names added to {0}. Check them, then choose Review and save.', count(named.length)) : t('No place names were changed.'),
-        nowhere ? plural(nowhere, '1 photo has no known place nearby.', '{0} photos have no known place nearby.') : '',
-      ].join(' ').trim();
-    } catch (e) {
-      message = said(e);
-    } finally {
-      busy = '';
-    }
+    message = '';
+    void findNames(placed, false);
   }
 
   function setView(paths: string[], view: LatLon) {
@@ -607,9 +639,8 @@
     }
   }
 
-  function applyMatch(found: { path: string; at: LatLon; ele: number | null }[]) {
-    past = [...past, pending];
-    pending = { ...pending, ...Object.fromEntries(found.map(({ path, at, ele }) => [path, { ...unnamed(pending[path]), at, ele }])) };
+  function applyMatch(found: Moved[]) {
+    relocate(found);
     message = '';
     requestAnimationFrame(() => map.fit(found.map((f) => f.path)));
   }
@@ -623,7 +654,7 @@
   function openHelp() {
     const searching = document.activeElement?.closest('.search');
     const reading = document.activeElement?.closest('[data-area="metadata"]');
-    help = matching || asked ? 'track' : timing ? 'times' : styling ? 'style' : reviewing ? 'save' : searching ? 'search' : aiming ? 'direction' : reading ? 'areas' : 'start';
+    help = matching || asked ? 'track' : timing ? 'times' : naming ? 'names' : styling ? 'style' : reviewing ? 'save' : searching ? 'search' : aiming ? 'direction' : reading ? 'areas' : 'start';
   }
 
   function key(e: KeyboardEvent) {
@@ -636,7 +667,7 @@
     if (!help) openHelp();
   }
 
-  async function review() {
+  function review() {
     reviewing = true;
     withPlaces = true;
     requestAnimationFrame(() => dialog?.showModal());
@@ -863,6 +894,10 @@
 
 {#if timing}
   <Times photos={toMatch} {focused} onapply={setTimes} onhelp={openHelp} onclose={() => (timing = false)} />
+{/if}
+
+{#if naming}
+  <PlaceNames photos={naming.photos} moved={naming.moved} note={naming.nowhere ? noPlace(naming.nowhere, naming.moved) : ''} onapply={useNames} onhelp={openHelp} onclose={() => (naming = null)} />
 {/if}
 
 {#if styling}
