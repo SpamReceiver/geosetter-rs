@@ -29,14 +29,25 @@ const EXTENSIONS: [&str; 12] = [
     "jpg", "jpeg", "tif", "tiff", "dng", "cr2", "cr3", "nef", "arw", "orf", "rw2", "raf",
 ];
 
-/// The copy that the Windows installer puts next to the app, otherwise the one on the `PATH`.
+/// Where the packages put their ExifTool, seen from the folder of the app.
+#[cfg(windows)]
+const OWN_EXIFTOOL: [&str; 1] = ["exiftool/exiftool.exe"];
+/// The first one is only in the AppImage and starts the second one with the Perl of the AppImage.
+#[cfg(not(windows))]
+const OWN_EXIFTOOL: [&str; 2] = [
+    "../lib/geosetter-rs/perl/exiftool",
+    "../lib/geosetter-rs/exiftool/exiftool",
+];
+
+/// The copy that came with the app, otherwise the one on the `PATH`.
 fn exiftool() -> &'static str {
     static TOOL: OnceLock<String> = OnceLock::new();
     TOOL.get_or_init(|| {
-        std::env::current_exe()
-            .ok()
-            .map(|app| app.with_file_name("exiftool").join("exiftool.exe"))
-            .filter(|tool| tool.is_file())
+        let app = std::env::current_exe().unwrap_or_default();
+        OWN_EXIFTOOL
+            .iter()
+            .map(|tool| app.with_file_name(tool))
+            .find(|tool| tool.is_file())
             .and_then(|tool| tool.to_str().map(str::to_owned))
             .unwrap_or_else(|| "exiftool".into())
     })
@@ -773,7 +784,54 @@ fn page_address(page: &str) -> Option<String> {
 #[tauri::command(async)]
 fn open_page(page: String) -> Result<(), String> {
     let address = page_address(&page).ok_or("unknown page")?;
-    open::that_detached(address).map_err(|e| format!("cannot open the browser: {e}"))
+    show_page(&address).map_err(|e| format!("cannot open the browser: {e}"))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn show_page(address: &str) -> std::io::Result<()> {
+    open::that_detached(address)
+}
+
+/// An AppImage points the variables of its process to its own files. The browser is another
+/// program and could fail with those, so it gets the variables without them.
+#[cfg(target_os = "linux")]
+fn show_page(address: &str) -> std::io::Result<()> {
+    let image = std::env::var("APPDIR").unwrap_or_default();
+    let mut result = Err(std::io::ErrorKind::NotFound.into());
+    for mut command in open::commands(address) {
+        if !image.is_empty() {
+            for (name, value) in std::env::vars_os() {
+                match value.to_str().map(|v| outside(v, &image)) {
+                    _ if name == "GTK_THEME" => command.env_remove(name),
+                    Some(Some(rest)) => command.env(name, rest),
+                    Some(None) => command.env_remove(name),
+                    None => continue,
+                };
+            }
+        }
+        match command.spawn() {
+            Ok(mut child) => {
+                // It can run as long as the browser; without this it would stay as a zombie.
+                std::thread::spawn(move || child.wait());
+                return Ok(());
+            }
+            Err(e) => result = Err(e),
+        }
+    }
+    result
+}
+
+/// The entries of a variable such as `PATH` that are not in the folder; `None` if all are.
+#[cfg(target_os = "linux")]
+fn outside(value: &str, folder: &str) -> Option<String> {
+    if !value.contains(folder) {
+        return Some(value.to_owned());
+    }
+    let rest: Vec<&str> = value
+        .split(':')
+        .filter(|entry| !entry.is_empty() && !Path::new(entry).starts_with(folder))
+        .collect();
+    (!rest.is_empty()).then(|| rest.join(":"))
 }
 
 /// The usual menu, but Quit closes the main window. The Quit of macOS ends the app at once,
@@ -868,6 +926,18 @@ mod tests {
             Some("https://exiftool.org")
         );
         assert_eq!(page_address("https://example.org"), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn keeps_the_app_image_out_of_other_programs() {
+        let out = |value| outside(value, "/tmp/.mount_a");
+        assert_eq!(
+            out("/tmp/.mount_a/usr/bin/:/usr/bin:/bin").as_deref(),
+            Some("/usr/bin:/bin")
+        );
+        assert_eq!(out("/tmp/.mount_a/usr/lib/:"), None);
+        assert_eq!(out("de_DE.UTF-8").as_deref(), Some("de_DE.UTF-8"));
     }
 
     #[test]
