@@ -1,11 +1,11 @@
 <script lang="ts">
   import * as maplibregl from 'maplibre-gl';
-  import { t } from './i18n.svelte';
+  import { i18n, t } from './i18n.svelte';
   // Bundled as its own file, because MapLibre cannot find its worker inside an application bundle.
   import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
   import { onMount } from 'svelte';
   import type { LatLon, Photo, Place } from './api';
-  import { basemap } from './basemap.svelte';
+  import { basemap, label } from './basemap.svelte';
   import { ahead, aim, cone } from './geo';
 
   type Props = {
@@ -110,6 +110,18 @@
     if (!ready || !map) return;
     styled = drawn = empty = false;
     map.setStyle(basemap.source, { diff: false });
+  });
+
+  // The built-in styles write names in English. An own style keeps the labels its author chose.
+  $effect(() => {
+    const { language } = i18n;
+    if (!styled || !map || basemap.id === 'own') return;
+    for (const layer of map.getStyle().layers) {
+      // Other labels are road numbers.
+      if (layer.type !== 'symbol' || !JSON.stringify(layer.layout?.['text-field'] ?? '').includes('"name')) continue;
+      const along = (layer.layout?.['symbol-placement'] ?? 'point') !== 'point';
+      map.setLayoutProperty(layer.id, 'text-field', label(language, along ? ' ' : '\n'));
+    }
   });
 
   export function fit(paths?: string[]) {
