@@ -41,6 +41,7 @@ jobs:
     permissions:
       contents: read
       actions: read # for "CI passed"
+      security-events: read # no release with open code scanning findings
     uses: ./.github/workflows/ci.yml
 
   build:
