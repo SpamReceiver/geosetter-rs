@@ -90,8 +90,12 @@ jobs:
     secrets:
       SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
 
+  linux:
+    needs: ci
+    uses: ./.github/workflows/linux.yml
+
   draft:
-    needs: [build, installer]
+    needs: [build, installer, linux]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: release # add required reviewers under Settings > Environments
@@ -121,7 +125,7 @@ jobs:
           else
             signing="These files are not code-signed, so Windows and macOS warn before they start. In Windows, choose **More info**, then **Run anyway**."
           fi
-          notes="Place photos on a map or match them to a GPS track. For Windows, download the file that ends in \`setup.exe\`. [Features]($repo#features)
+          notes="Place photos on a map or match them to a GPS track. For Windows, download the file that ends in \`setup.exe\`. For Linux, download the \`.deb\` file for Debian and Ubuntu, or the \`.AppImage\` file for other distributions. [Features]($repo#features)
 
           $signing [Check a download]($repo#checking-a-download) | [Privacy]($repo/blob/main/PRIVACY.md)"
           flags=(--draft --verify-tag --generate-notes --notes "$notes" --title "$GITHUB_REF_NAME")

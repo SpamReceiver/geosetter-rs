@@ -1,0 +1,17 @@
+{
+  "bundle": {
+    "active": true,
+    "targets": ["deb", "appimage"],
+    "publisher": "geosetter-rs contributors",
+    "homepage": "https://github.com/SpamReceiver/geosetter-rs",
+    "license": "Apache-2.0",
+    "category": "Photography",
+    "shortDescription": "Place photos on a map",
+    "longDescription": "Place photos on a map or match them to a GPS track, and store the location in them.",
+    "resources": { "exiftool/": "exiftool/", "../../../LICENSE": "LICENSE", "../node_modules/@lucide/svelte/LICENSE": "licenses/lucide.txt" },
+    "linux": {
+      "deb": { "section": "graphics", "depends": ["libc6 (>= 2.36)", "perl"], "recommends": ["xdg-utils"] },
+      "appimage": { "files": { "/usr/lib/geosetter-rs/perl": "perl" } }
+    }
+  }
+}
