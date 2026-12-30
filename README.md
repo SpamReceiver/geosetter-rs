@@ -54,7 +54,7 @@ An independent project, not affiliated with or endorsed by GeoSetter. See [Ackno
 
 **English and German** (desktop app)
 
-- The app starts in the language of your system, and you can change it in the **View** menu. This covers buttons, messages and the built-in help. Metadata names and values from ExifTool stay as they are. The command line tool speaks English.
+- The app starts in the language of your system, and you can change it in the **View** menu. This covers buttons, messages, the built-in help and the names on the street, light and dark maps. Metadata names and values from ExifTool stay as they are. The command line tool speaks English.
 
 **Built-in help** (desktop app)
 
