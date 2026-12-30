@@ -1,6 +1,7 @@
+import { DETAILS, type Detail } from './details';
 import { FIELDS } from './fields';
 
-/** The areas next to the map: where they are, how large, and what they show. Kept between starts. */
+/** The areas next to the map: where they are, how large, and what they and the photo list show. Kept between starts. */
 export type Area = 'preview' | 'metadata';
 export type Dock = 'right' | 'bottom';
 
@@ -16,6 +17,8 @@ function start() {
     size: { right: 300, bottom: 220 },
     /** Part of a dock that the first of two areas takes, in percent. */
     share: 45,
+    /** What stands under each photo in the list. */
+    details: ['name', 'date', 'city', 'country'] as Detail[],
     fields: [
       '@name', '@taken', '@offset', '@position', '@altitude', '@direction',
       'Title', 'Description', 'Keywords', 'Artist', 'Copyright', 'City', 'State', 'Country',
@@ -42,6 +45,7 @@ export function restore(json: string | null) {
     if (Number.isFinite(old.size?.[dock])) out.size[dock] = old.size[dock];
   }
   if (Number.isFinite(old.share)) out.share = old.share;
+  if (Array.isArray(old.details)) out.details = DETAILS.map((d) => d.id).filter((id) => old.details.includes(id));
   if (Array.isArray(old.fields)) {
     // A tag chosen earlier may be part of a field now, such as Province-State of Region.
     const field = (tag: string) => FIELDS.find((f) => f.id === tag || f.tags?.includes(tag))?.id ?? tag;

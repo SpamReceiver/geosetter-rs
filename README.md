@@ -17,6 +17,7 @@ An independent project, not affiliated with or endorsed by GeoSetter. See [Ackno
 - Search the map for a place, an address or coordinates, and set the marker there.
 - Click a photo on the map to select it and scroll the list to it. Select photos in the list and the map zooms to them.
 - List only the photos without a location.
+- See details under each photo in the list, such as date taken, city and country, and choose which ones. Icons on the thumbnail show whether a photo has a position, place names and a direction.
 - See the last selected photo in a large preview with its metadata, and choose which fields appear.
 - Double-click the preview to open the photo in its own window, for example on a second screen, and zoom and pan in full detail.
 - Edit capture time, time zone, title, description, keywords, artist, copyright, city, region, country and country code by double-clicking them. A pencil marks these fields; the others are only shown.
@@ -139,7 +140,9 @@ The map zooms to the photos you select in the list, as far as they have a locati
 
 Choose **Only without location** above the photo list to hide photos that already have a position. Selected photos stay listed.
 
-At the next start, the app opens the last folder again, with the same filter, map buttons, layout and window size. If the folder is not available, for example because its drive is not connected, the app starts without photos and says so. Unsaved changes, the selection and the marker are not kept.
+Choose **Details under the photos** at the top of the list to pick what stands under each photo: file name, date and time taken, city, region, country, position, altitude and direction. The icons on a thumbnail stand for a position (pin), place names (signpost) and a direction (compass). Both include unsaved changes.
+
+At the next start, the app opens the last folder again, with the same filter, map buttons, photo details, layout and window size. If the folder is not available, for example because its drive is not connected, the app starts without photos and says so. Unsaved changes, the selection and the marker are not kept.
 
 The switches **Preview** and **Metadata** in the **View** menu show the last selected photo. Hide them, move them beside or below the map, swap them or drag their edges; **Fields** chooses the metadata. The layout is remembered. RAW and TIFF files show the JPEG that the camera embedded, if there is one.
 
