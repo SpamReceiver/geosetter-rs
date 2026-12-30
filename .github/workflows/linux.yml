@@ -57,7 +57,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-latest]
+        include:
+          - { os: ubuntu-24.04, webdriver: webkit2gtk-driver }
+          - { os: ubuntu-26.04, webdriver: webkitgtk-webdriver }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -69,9 +71,11 @@ jobs:
           name: linux-packages-x86_64
           path: dist
       - name: Install and try the app
+        env:
+          WEBDRIVER: ${{ matrix.webdriver }}
         run: |
           sudo apt-get update
-          sudo apt-get install -y ./dist/*.deb webkit2gtk-driver xvfb
+          sudo apt-get install -y ./dist/*.deb "$WEBDRIVER" xvfb
           if command -v exiftool; then echo "::error::ExifTool is on the PATH; the test would prove nothing"; exit 1; fi
           chmod +x dist/*.AppImage
           for app in /usr/bin/geosetter-desktop dist/*.AppImage; do
