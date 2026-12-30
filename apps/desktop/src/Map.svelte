@@ -124,14 +124,15 @@
     }
   });
 
-  export function fit(paths?: string[]) {
+  /** Shows these photos, or all photos and tracks. `near` keeps a closer zoom if everything fits in it. */
+  export function fit(paths?: string[], near = false) {
     const points = photos.filter((p) => p.at && (!paths || paths.includes(p.path)));
     if (!map || (!points.length && (paths || !lines.length))) return;
     map.resize(); // it may have been created while hidden
     const bounds = new maplibregl.LngLatBounds();
     points.forEach((p) => bounds.extend(lngLat(p.at!)));
     if (!paths) lines.flat().forEach((at) => bounds.extend(lngLat(at)));
-    map.fitBounds(bounds, { padding: 60, maxZoom: 15, duration: 0 });
+    map.fitBounds(bounds, { padding: 60, maxZoom: near ? Math.max(15, map.getZoom()) : 15, duration: 0 });
   }
 
   /** Shows all of an area, or a place close enough to recognise it. */
@@ -141,12 +142,6 @@
     if (!area) return map.jumpTo({ center: lngLat(at), zoom: Math.max(map.getZoom(), 14) });
     const [south, north, west, east] = area;
     map.fitBounds([[west, south], [east, north]], { padding: 40, maxZoom: 16, duration: 0 });
-  }
-
-  /** Moves a place to the middle, without zooming. */
-  export function center(at: LatLon) {
-    map?.resize();
-    map?.jumpTo({ center: lngLat(at) });
   }
 
   /** The place at a point of the window, or null if the map is not there or something covers it. */

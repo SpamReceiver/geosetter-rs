@@ -71,7 +71,7 @@ export const de = {
   'Set direction: click on the map what the selected photos show. Needs selected photos with a position.': 'Richtung setzen: Klicken Sie auf der Karte an, was die ausgewählten Fotos zeigen. Benötigt ausgewählte Fotos mit Position.',
   'Quick zoom': 'Schnellzoom',
   'Follow photo': 'Foto folgen',
-  'Follow photo: move the map to each photo you select in the list': 'Foto folgen: bewegt die Karte zu jedem Foto, das Sie in der Liste auswählen',
+  'Follow photo: zoom the map to the photos you select in the list': 'Foto folgen: zoomt die Karte auf die Fotos, die Sie in der Liste auswählen',
   'Zoom to all': 'Alle zeigen',
   'Zoom to all: show all placed photos on the map': 'Alle zeigen: zeigt alle Fotos mit Position auf der Karte',
   'Zoom to selection': 'Auswahl zeigen',

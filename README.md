@@ -15,7 +15,7 @@ An independent project, not affiliated with or endorsed by GeoSetter. See [Ackno
 - Select a range of photos in the list with a click and a Shift-click.
 - Save the marker as a named favorite, and use it again in any folder. Favorites stay on your computer.
 - Search the map for a place, an address or coordinates, and set the marker there.
-- Click a photo on the map to select it and scroll the list to it. If you like, the map follows the photo you select in the list.
+- Click a photo on the map to select it and scroll the list to it. Select photos in the list and the map zooms to them.
 - List only the photos without a location.
 - See details under each photo in the list, such as date taken, city and country, and choose which ones. Icons on the thumbnail show whether a photo has a position, place names and a direction.
 - See the last selected photo in a large preview with its metadata, and choose which fields appear.
@@ -136,7 +136,7 @@ To take the location out of photos, select them and choose **Remove location**, 
 
 To select several photos in the list, click the first and Shift-click the last. Ctrl-click (Cmd on a Mac) adds or removes one photo; Ctrl+Shift-click adds a range. On the map, Ctrl-click or Shift-click adds or removes one photo.
 
-Switch on **Follow photo** to move the map to each photo you select in the list.
+The map zooms to the photos you select in the list, as far as they have a location. Switch off **Follow photo** to keep the map where it is.
 
 Choose **Only without location** above the photo list to hide photos that already have a position. Selected photos stay listed.
 

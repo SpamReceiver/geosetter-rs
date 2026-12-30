@@ -12,8 +12,8 @@ function start() {
     showDirection: true,
     showDirections: true,
     showFavorites: false,
-    /** The map moves to the photo selected last. */
-    follow: false,
+    /** The map zooms to the photos selected in the list. Was `follow`, which was off unless switched on. */
+    zoomToSelected: true,
   };
 }
 
