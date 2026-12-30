@@ -142,7 +142,7 @@
   <ul>
     <li>Photos outside the track or in a long gap stay as they are. <b>Fill gaps in the track up to</b> sets how long a gap may be.</li>
     <li>Photos that already have a position keep it, unless you tick <b>Replace the position of … already placed</b>.</li>
-    <li>Position and altitude are written. The capture time in the photo is not corrected. For that, see <a href="#times">Correct the capture times</a>.</li>
+    <li>Position and altitude are written. If a photo already has <a href="#names">place names</a>, the app offers to update them. The capture time in the photo is not corrected. For that, see <a href="#times">Correct the capture times</a>.</li>
   </ul>
   <h3>Track files</h3>
   <ul>
@@ -224,15 +224,18 @@
   <p>The app can work out city, region and country from the position of a photo and store them in it. Other programs can then find the photo by these names.</p>
   <ol>
     <li>Select photos that have a position.</li>
-    <li>Choose <b>Add place names</b> above the map. If photos already have other names, the app asks: <b>Replace</b> overwrites them, <b>Keep</b> leaves these photos as they are.</li>
-    <li>Check the names. Choose <b>Review and save</b> to see the list. Until you save, <b>Undo last change</b> takes them back.</li>
+    <li>Choose <b>Add place names</b> above the map. A box shows the names found next to the present ones. Photos with the same names share a line.</li>
+    <li>If a name is wrong, choose another place nearby under <b>New place names</b>, or <b>Do not change</b>.</li>
+    <li>Choose <b>Use these names</b>. Until you save with <b>Review and save</b>, <b>Undo last change</b> takes them back.</li>
   </ol>
   <ul>
-    <li>The app takes the closest town or village and allows for the size of larger cities. It does not know the borders. Near the edge of a city or a country it can pick the neighbor.</li>
-    <li>To correct a name, <a href="#areas">edit it</a>: <b>City</b>, <b>Region</b>, <b>Country</b> or <b>Country code</b>. If you change the country, change its code too.</li>
+    <li>The app suggests the closest town or village and allows for the size of larger cities. It does not know the borders. Near the edge of a city or a country it can suggest the neighbor. The list then also has places on the other side.</li>
+    <li>If a photo already has the names of one of these places, <b>Add place names</b> suggests to keep them.</li>
+    <li>If the right place is not in the list, <a href="#areas">edit the names</a>: <b>City</b>, <b>Region</b>, <b>Country</b> or <b>Country code</b>. If you change the country, change its code too.</li>
     <li>If no place is within about 30 km, for example at sea, the photo gets no names.</li>
     <li>The names are in the language of the app if they are known in it. Otherwise they are as the place itself or GeoNames writes them.</li>
-    <li>If you move a photo, names that are not saved yet are dropped, because they belong to the old position. Names that are already saved stay until you choose <b>Add place names</b> again.</li>
+    <li>If photos that have place names get another position, the same box opens, also when you match them to a track. <b>Use these names</b> updates the names, <b>Keep old names</b> changes only the position. <b>Undo last change</b> takes back the position and the names together. Photos without place names stay without them.</li>
+    <li>If there is no known place near the new position, the photo keeps its saved names.</li>
   </ul>
   <p>The names are part of the app, so this works without the internet and no position is sent. They come from <a href="https://www.geonames.org">GeoNames</a> under the licence <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, and were selected and shortened for this app.</p>
 </section>

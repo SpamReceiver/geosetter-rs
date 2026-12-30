@@ -41,7 +41,7 @@ An independent project, not affiliated with or endorsed by GeoSetter. See [Ackno
 
 **Add place names** (desktop app)
 
-- Work out city, region and country from the position and store them in the selected photos, in English or German. Existing names are replaced only if you agree. The names are part of the app, so no position is sent anywhere.
+- Work out city, region and country from the position and store them in the selected photos, in English or German. A box shows the names found, and you confirm them or choose another place nearby. When photos with place names get another position, the app offers to update the names in the same way. The names are part of the app, so no position is sent anywhere.
 
 **Remove the location** (desktop app)
 
@@ -101,7 +101,7 @@ Or place photos by their capture time: open the menu **Tracks and times**, choos
 - If the camera clock was wrong, slide until the photos sit right, or use a reference photo: click where it was taken, or enter the time a clock in it shows.
 - Photos outside the track, in long gaps or already placed stay as they are, unless you choose to replace positions.
 - CSV files need a header. Common English and German names of columns are recognised; for others, the app shows the first lines and asks which column is which. It also asks for the time zone if the times do not have one. The choice is remembered.
-- Only position and altitude are written. The capture time in the photo is not corrected.
+- Only position and altitude are written, and place names if the photo already has some and you agree to update them. The capture time in the photo is not corrected.
 
 If the camera clock was wrong, select photos (or none for all) and choose **Correct times** in the menu **Tracks and times**:
 
@@ -118,11 +118,12 @@ To record where the camera pointed, select placed photos, choose **Set direction
 - Directions are written relative to true north, with the view point and its distance.
 - **Remove direction** takes only the direction, view point and distance out of the selected photos. A direction stored in a RAW file itself stays.
 
-To store place names, select photos with a position, choose **Add place names**, check the names and then choose **Review and save**.
+To store place names, select photos with a position, choose **Add place names**, confirm the names or choose others, and then choose **Review and save**.
 
 - City, region, country and the three-letter country code go to XMP, and to IPTC where the photo already has the field. For RAW files they go to the XMP sidecar.
-- The app takes the closest place, allowing for the size of larger cities. It does not know borders, so near the edge of a city or country it can pick the neighbor. Correct a name by editing it in **Metadata**.
-- A photo with no place within about 30 km gets no names. If you move a photo, names that are not saved yet are dropped.
+- The app takes the closest place, allowing for the size of larger cities. It does not know borders, so near the edge of a city or country it can suggest the neighbor. Choose another place from the list, or edit the names in **Metadata**.
+- A photo with no place within about 30 km gets no names.
+- If a photo that has place names gets another position, by hand or from a track, the same box offers the names of the new place. You can also keep the old ones. Photos without place names stay without them.
 - The data is from [GeoNames](https://www.geonames.org) and part of the app: places with more than 500 people, and seats of local government.
 
 To take the location out of photos, select them and choose **Remove location**, then **Review and save**. This removes all GPS data and the place names in IPTC and XMP; untick the box in the review to keep the names.

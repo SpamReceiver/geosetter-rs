@@ -84,7 +84,7 @@ export const onDrop = (onhover: (over: boolean) => void, ondrop: (paths: string[
     if (payload.type === 'drop') ondrop(payload.paths);
   });
 /** Not `window.confirm`: Tauri replaces it with one that returns a promise, which always counts as yes. */
-export const ask = (question: string, okLabel: string, cancelLabel = t('Cancel')) => confirm(question, { title: 'geosetter-rs', kind: 'warning', okLabel, cancelLabel });
+export const ask = (question: string, okLabel: string) => confirm(question, { title: 'geosetter-rs', kind: 'warning', okLabel, cancelLabel: t('Cancel') });
 /** Closing the window waits for `mayExit` and is called off if that says no. */
 export const beforeExit = (mayExit: () => Promise<boolean>) =>
   getCurrentWindow().onCloseRequested(async (event) => {
@@ -130,8 +130,8 @@ export const trackTimeAt = (at: LatLon, near: number, maxGap: number, without: n
 /** Sends `text` to the service, unless it holds coordinates. `language` stays here and picks among the names found. */
 export const findPlace = (text: string, service: string, language: string) =>
   invoke<Place[]>('find_place', { text, service, language });
-/** The names of the places at these positions, null where no place is near. They are part of the app, so nothing is sent. */
-export const placeNames = (at: LatLon[], language: string) => invoke<(Names | null)[]>('place_names', { at, language });
+/** The names of the places around each position, the best guess first, none where no place is near. They are part of the app, so nothing is sent. */
+export const placeNames = (at: LatLon[], language: string) => invoke<Names[][]>('place_names', { at, language });
 export const appVersion = () => getVersion();
 export const exiftoolVersion = () => invoke<string>('exiftool_version');
 /** The web pages that the app can show in the browser. */
