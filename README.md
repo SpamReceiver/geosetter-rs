@@ -60,6 +60,10 @@ An independent project, not affiliated with or endorsed by GeoSetter. See [Ackno
 
 - Choose **Help** or press F1 for searchable help that opens at the topic for the current step. It works without a network connection.
 
+**About** (desktop app)
+
+- **About geosetter-rs** at the top of the help shows the version of the app and of ExifTool, the licence, credits, and links to the project page and the issue list.
+
 **Privacy**
 
 - No account and no usage statistics; photos never leave your computer. The map and the place search use the internet: see the [privacy statement](PRIVACY.md).

@@ -27,6 +27,10 @@ When you search for a place or an address, the text you typed and the name and v
 
 When you add place names to photos, the app looks them up in a list that is part of the app. Nothing is sent.
 
+## Links in the About window
+
+A link there opens the web page in your browser, only when you click it. The app itself sends nothing.
+
 ## Microsoft WebView2 on Windows
 
 The app shows its window with Microsoft Edge WebView2, a part of Windows. If it is missing, the installer downloads it from Microsoft. WebView2 can send diagnostic data to Microsoft; what it collects, and the Windows setting for optional data, are described in [Data and privacy in WebView2](https://learn.microsoft.com/microsoft-edge/webview2/concepts/data-privacy). The app does not use its SmartScreen check, which would send addresses to Microsoft.

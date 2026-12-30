@@ -2,7 +2,7 @@
   "contentMappers": [{ "package": "@sveltejs/ts-content-mapper" }],
   "compilerOptions": {
     "target": "es2022", "module": "esnext", "moduleResolution": "bundler",
-    "strict": true, "noEmit": true, "skipLibCheck": true, "isolatedModules": true,
+    "strict": true, "noEmit": true, "skipLibCheck": true, "resolveJsonModule": true, "isolatedModules": true,
     "types": ["vite/client"]
   },
   "include": ["src"]

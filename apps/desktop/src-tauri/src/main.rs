@@ -756,6 +756,26 @@ fn place_names(at: Vec<(f64, f64)>, language: String) -> Vec<Option<names::Names
     at.into_iter().map(|p| places.near(p, &language)).collect()
 }
 
+/// Version of ExifTool, for the About window.
+#[tauri::command(async)]
+fn exiftool_version() -> Result<String, String> {
+    exif::version(exiftool()).map_err(|e| format!("{e:#}"))
+}
+
+/// The address of a page that the app may show in the browser; the About window links to them.
+fn page_address(page: &str) -> Option<String> {
+    let mut pages: HashMap<String, String> =
+        serde_json::from_str(include_str!("../../src/pages.json")).ok()?;
+    pages.remove(page)
+}
+
+/// Takes a name instead of an address, so that the window cannot open anything else.
+#[tauri::command(async)]
+fn open_page(page: String) -> Result<(), String> {
+    let address = page_address(&page).ok_or("unknown page")?;
+    open::that_detached(address).map_err(|e| format!("cannot open the browser: {e}"))
+}
+
 /// The usual menu, but Quit closes the main window. The Quit of macOS ends the app at once,
 /// so the app could not ask about unsaved changes.
 #[cfg(target_os = "macos")]
@@ -829,7 +849,9 @@ fn main() {
             track_time_at,
             correct_times,
             find_place,
-            place_names
+            place_names,
+            exiftool_version,
+            open_page
         ])
         .run(tauri::generate_context!())
         .expect("cannot start the window");
@@ -838,6 +860,15 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn opens_only_its_own_pages() {
+        assert_eq!(
+            page_address("exiftool").as_deref(),
+            Some("https://exiftool.org")
+        );
+        assert_eq!(page_address("https://example.org"), None);
+    }
 
     #[test]
     fn corrects_the_camera_clock() {

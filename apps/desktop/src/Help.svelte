@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import About from './About.svelte';
   import de from './help.de.html?raw';
   import en from './help.html?raw';
   import { i18n, t } from './i18n.svelte';
@@ -16,6 +17,7 @@
   let topics = $derived(read(i18n.language === 'de' ? de : en));
 
   let search = $state('');
+  let about = $state(false);
   let dialog: HTMLDialogElement;
   let article: HTMLElement;
 
@@ -47,7 +49,10 @@
 <dialog bind:this={dialog} {onclose} aria-labelledby="help-title" onkeydown={(e) => e.key === 'Escape' && e.stopPropagation()}>
   <header>
     <h1 id="help-title">{t('Help')}</h1>
-    <button onclick={() => dialog.close()}>{t('Close')}</button>
+    <div>
+      <button title={t('Version, licence and credits of the app')} onclick={() => (about = true)}>{t('About geosetter-rs')}</button>
+      <button onclick={() => dialog.close()}>{t('Close')}</button>
+    </div>
   </header>
   <div class="columns">
     <nav aria-label={t('Topics')}>
@@ -68,6 +73,7 @@
       {/if}
     </article>
   </div>
+  {#if about}<About onclose={() => (about = false)} />{/if}
 </dialog>
 
 <style>

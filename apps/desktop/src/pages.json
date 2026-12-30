@@ -1,0 +1,13 @@
+{
+  "project": "https://github.com/SpamReceiver/geosetter-rs",
+  "problem": "https://github.com/SpamReceiver/geosetter-rs/issues",
+  "licence": "https://github.com/SpamReceiver/geosetter-rs/blob/main/LICENSE",
+  "privacy": "https://github.com/SpamReceiver/geosetter-rs/blob/main/PRIVACY.md",
+  "geosetter": "https://geosetter.de",
+  "exiftool": "https://exiftool.org",
+  "osm": "https://www.openstreetmap.org/copyright",
+  "geonames": "https://www.geonames.org",
+  "maplibre": "https://maplibre.org",
+  "tauri": "https://tauri.app",
+  "lucide": "https://lucide.dev"
+}

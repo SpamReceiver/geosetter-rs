@@ -32,6 +32,11 @@ fn read_json(tool: &str, path: &Path, tags: &[impl AsRef<str>]) -> Result<Value>
     Ok(v[0].clone())
 }
 
+/// The version of ExifTool.
+pub fn version(tool: &str) -> Result<String> {
+    Ok(run(tool, &["-ver".to_owned()])?.0.trim().to_owned())
+}
+
 /// Capture time in Unix seconds and whether `fallback` supplied the offset.
 pub fn taken(tool: &str, photo: &Path, fallback: Option<&str>) -> Result<(i64, bool)> {
     let info = read_info(tool, photo)?;
