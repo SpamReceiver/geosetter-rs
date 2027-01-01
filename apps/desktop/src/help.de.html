@@ -43,6 +43,7 @@
   <h3>Marker und Fotostandort</h3>
   <dl>
     <dt><b>… Fotos zuweisen</b></dt><dd>Setzt die ausgewählten Fotos auf den roten Marker.</dd>
+    <dt><b>Auch Ortsnamen</b></dt><dd>Solange dieser Schalter an ist, wie zu Beginn, bietet die App Fotos, die eine Position bekommen, auch die Namen dieses Ortes an. Siehe <a href="#names">Ortsnamen</a>.</dd>
     <dt><b>Standort entfernen</b></dt><dd>Nimmt den Standort aus den ausgewählten Fotos. Siehe <a href="#remove">Den Standort entfernen</a>.</dd>
     <dt><b>Ortsnamen ergänzen</b></dt><dd>Schreibt Stadt, Region und Land in die ausgewählten Fotos. Siehe <a href="#names">Ortsnamen</a>.</dd>
     <dt><b>Marker vom Foto</b></dt><dd>Setzt den Marker dorthin, wo das zuletzt ausgewählte Foto aufgenommen wurde. So übertragen Sie eine Position samt Höhe auf andere Fotos.</dd>
@@ -143,7 +144,7 @@
   <ul>
     <li>Fotos außerhalb des Tracks oder in einer langen Lücke bleiben, wie sie sind. <b>Lücken im Track füllen bis</b> legt fest, wie lang eine Lücke sein darf.</li>
     <li>Fotos, die schon eine Position haben, behalten sie, außer wenn Sie <b>Vorhandene Position von … ersetzen</b> ankreuzen.</li>
-    <li>Position und Höhe werden geschrieben. Wenn ein Foto schon <a href="#names">Ortsnamen</a> hat, bietet die App an, auch sie zu aktualisieren. Die Aufnahmezeit im Foto wird nicht korrigiert. Siehe dafür <a href="#times">Die Aufnahmezeiten korrigieren</a>.</li>
+    <li>Position und Höhe werden geschrieben. Danach bietet die App die <a href="#names">Ortsnamen</a> an. Die Aufnahmezeit im Foto wird nicht korrigiert. Siehe dafür <a href="#times">Die Aufnahmezeiten korrigieren</a>.</li>
   </ul>
   <h3>Trackdateien</h3>
   <ul>
@@ -235,7 +236,8 @@
     <li>Wenn der richtige Ort nicht in der Liste steht, <a href="#areas">bearbeiten Sie die Namen</a>: <b>Stadt</b>, <b>Region</b>, <b>Land</b> oder <b>Ländercode</b>. Wenn Sie das Land ändern, ändern Sie auch seinen Code.</li>
     <li>Wenn es im Umkreis von etwa 30 km keinen Ort gibt, zum Beispiel auf See, bekommt das Foto keine Namen.</li>
     <li>Die Namen stehen in der Sprache der App, wenn sie darin bekannt sind. Sonst stehen sie so da, wie der Ort selbst oder GeoNames sie schreibt.</li>
-    <li>Wenn Fotos mit Ortsnamen eine andere Position bekommen, öffnet sich dasselbe Fenster, auch beim Abgleich mit einem Track. <b>Diese Namen verwenden</b> aktualisiert die Namen, <b>Alte Namen behalten</b> ändert nur die Position. <b>Letzte Änderung rückgängig</b> nimmt Position und Namen zusammen zurück. Fotos ohne Ortsnamen bleiben ohne.</li>
+    <li>Solange der Schalter <b>Auch Ortsnamen</b> über der Karte an ist, wie zu Beginn, öffnet sich dasselbe Fenster immer, wenn Fotos eine Position bekommen, auch beim Verschieben und beim Abgleich mit einem Track. <b>Diese Namen verwenden</b> übernimmt die Namen. <b>Nur Position</b> oder, wenn es schon Namen gibt, <b>Alte Namen behalten</b> setzt nur die Position. <b>Letzte Änderung rückgängig</b> nimmt Position und Namen zusammen zurück.</li>
+    <li>Wenn Sie <b>Auch Ortsnamen</b> ausschalten, öffnet sich das Fenster nur für Fotos, die schon Ortsnamen haben, weil diese nicht mehr passen könnten. Andere Fotos bekommen nur die Position.</li>
     <li>Wenn es bei der neuen Position keinen bekannten Ort gibt, behält das Foto seine gespeicherten Namen.</li>
   </ul>
   <p>Die Namen sind Teil der App. Deshalb funktioniert das ohne Internet, und keine Position wird gesendet. Sie stammen von <a href="https://www.geonames.org">GeoNames</a> unter der Lizenz <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> und wurden für diese App ausgewählt und gekürzt.</p>
@@ -301,7 +303,7 @@
     <li>den letzten Ordner, dessen Fotos sie neu liest, auch neu hinzugekommene; wenn das zu lange dauert, wählen Sie <b>Stoppen</b></li>
     <li>den zuletzt ausgewählten Ordner mit Tracks, in dem <b>Mit Trackordner abgleichen</b> beginnt</li>
     <li>ob <b>Nur ohne Standort</b> an ist</li>
-    <li>ob <b>Fotopositionen</b>, <b>Gewählte Richtung</b>, <b>Andere Richtungen</b>, <b>Favoriten</b> und <b>Foto folgen</b> an sind</li>
+    <li>ob <b>Fotopositionen</b>, <b>Gewählte Richtung</b>, <b>Andere Richtungen</b>, <b>Favoriten</b>, <b>Foto folgen</b> und <b>Auch Ortsnamen</b> an sind</li>
     <li>Größe und Platz des Hauptfensters und des Fotofensters, der Liste und der Bereiche neben der Karte</li>
     <li>welche Angaben unter den Fotos in der Liste stehen</li>
   </ul>

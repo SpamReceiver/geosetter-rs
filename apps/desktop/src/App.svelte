@@ -18,6 +18,7 @@
   import MapPinIcon from '@lucide/svelte/icons/map-pin';
   import MapPinCheckIcon from '@lucide/svelte/icons/map-pin-check';
   import MapPinOffIcon from '@lucide/svelte/icons/map-pin-off';
+  import MapPinnedIcon from '@lucide/svelte/icons/map-pinned';
   import MaximizeIcon from '@lucide/svelte/icons/maximize';
   import NavigationOffIcon from '@lucide/svelte/icons/navigation-off';
   import RadarIcon from '@lucide/svelte/icons/radar';
@@ -86,7 +87,7 @@
   let timing = $state(false);
   let detailing = $state(false); // choosing what stands under the photos
   // Places found for photos, for the person to confirm. `moved` if the photos just got a new position.
-  let naming = $state.raw<{ photos: Found[]; nowhere: number; moved: boolean } | null>(null);
+  let naming = $state.raw<{ photos: Found[]; note: string; moved: boolean } | null>(null);
   let matching = $state.raw<(Loaded & { names: string }) | null>(null);
   // A CSV file whose columns the person is asked for. `answer` gets null if they cancel.
   let asked = $state.raw<{ path: string; layout: Layout; files: number; skippable: boolean; answer: (columns: CsvColumns | null) => void } | null>(null);
@@ -348,13 +349,13 @@
     relocate(paths.map((path) => ({ path, ...to })));
   }
 
-  /** Gives photos new positions, and asks for the new names of places if they have some. */
+  /** Gives photos new positions, and offers the names of the new places: always to photos that have names, to others unless switched off. */
   function relocate(moves: Moved[]) {
     past = [...past, pending];
     pending = { ...pending, ...Object.fromEntries(moves.map(({ path, at, ele }) => [path, { ...pending[path], at, ele }])) };
     const paths = moves.map((m) => m.path);
-    const named = shown.filter((p) => paths.includes(p.path) && NAMES.some(([id]) => nameOf(p, id)));
-    if (named.length) void findNames(named, true);
+    const toName = shown.filter((p) => paths.includes(p.path) && (session.nameWithPosition || hasPlaceName(p)));
+    if (toName.length) void findNames(toName, true);
   }
 
   const nameOf = (p: (typeof shown)[number], id: keyof Names) => p.texts[id]?.now ?? p.names[id] ?? '';
@@ -373,8 +374,8 @@
         const now = { city: nameOf(p, 'city'), state: nameOf(p, 'state') || null, country: nameOf(p, 'country'), countryCode: nameOf(p, 'countryCode') };
         return found[i].length ? [{ path: p.path, name: p.name, now, near: found[i] }] : [];
       });
-      if (photos.length) naming = { photos, nowhere: nowhere.length, moved };
-      else message = noPlace(nowhere.length, moved);
+      if (photos.length) naming = { photos, note: noPlace(nowhere.map((p) => p.path), moved), moved };
+      else message = noPlace(nowhere.map((p) => p.path), moved);
     } catch (e) {
       message = said(e);
     } finally {
@@ -382,10 +383,15 @@
     }
   }
 
-  const noPlace = (photos: number, moved: boolean) =>
-    moved
-      ? plural(photos, '1 photo has no known place nearby and keeps its saved place names.', '{0} photos have no known place nearby and keep their saved place names.')
-      : plural(photos, '1 photo has no known place nearby.', '{0} photos have no known place nearby.');
+  /** Says which photos have no place nearby. After a move, those that still have names are counted apart. */
+  function noPlace(paths: string[], moved: boolean) {
+    const keep = moved ? shown.filter((p) => paths.includes(p.path) && hasPlaceName(p)).length : 0;
+    const others = paths.length - keep;
+    const parts: string[] = [];
+    if (keep) parts.push(plural(keep, '1 photo has no known place nearby and keeps its saved place names.', '{0} photos have no known place nearby and keep their saved place names.'));
+    if (others) parts.push(plural(others, '1 photo has no known place nearby.', '{0} photos have no known place nearby.'));
+    return parts.join(' ');
+  }
 
   /** Takes the names that the person confirmed. After a move they belong to the same step as the position. */
   function useNames(chosen: { path: string; names: Names }[]) {
@@ -750,6 +756,10 @@
           <MapPinCheckIcon size={16} />{plural(selected.length, 'Assign to 1 photo', 'Assign to {0} photos')}
         </button>
         <button
+          role="switch" aria-checked={session.nameWithPosition} title={t('Place names too: when photos get a position, also offer the names of that place')}
+          onclick={() => (session.nameWithPosition = !session.nameWithPosition)}
+        ><MapPinnedIcon size={16} /><span class="label">{t('Place names too')}</span></button>
+        <button
           disabled={!located.length} title={t('Remove location: take the location out of the selected photos. Needs selected photos that contain one.')}
           onclick={removeLocation}
         ><MapPinOffIcon size={16} /><span class="label">{t('Remove location')}</span></button>
@@ -915,7 +925,7 @@
 {/if}
 
 {#if naming}
-  <PlaceNames photos={naming.photos} moved={naming.moved} note={naming.nowhere ? noPlace(naming.nowhere, naming.moved) : ''} onapply={useNames} onhelp={openHelp} onclose={() => (naming = null)} />
+  <PlaceNames photos={naming.photos} moved={naming.moved} note={naming.note} onapply={useNames} onhelp={openHelp} onclose={() => (naming = null)} />
 {/if}
 
 {#if styling}
