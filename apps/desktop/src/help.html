@@ -45,6 +45,7 @@
   <h3>Marker and photo location</h3>
   <dl>
     <dt><b>Assign to … photos</b></dt><dd>Moves the selected photos to the red marker.</dd>
+    <dt><b>Place names too</b></dt><dd>While this switch is on, as it is at first, photos that get a position are also offered the names of that place. See <a href="#names">Place names</a>.</dd>
     <dt><b>Remove location</b></dt><dd>Takes the location out of the selected photos. See <a href="#remove">Remove the location</a>.</dd>
     <dt><b>Add place names</b></dt><dd>Writes city, region and country into the selected photos. See <a href="#names">Place names</a>.</dd>
     <dt><b>Marker from photo</b></dt><dd>Puts the marker where the photo selected last was taken. Use it to copy a position, with its altitude, to other photos.</dd>
@@ -145,7 +146,7 @@
   <ul>
     <li>Photos outside the track or in a long gap stay as they are. <b>Fill gaps in the track up to</b> sets how long a gap may be.</li>
     <li>Photos that already have a position keep it, unless you tick <b>Replace the position of … already placed</b>.</li>
-    <li>Position and altitude are written. If a photo already has <a href="#names">place names</a>, the app offers to update them. The capture time in the photo is not corrected. For that, see <a href="#times">Correct the capture times</a>.</li>
+    <li>Position and altitude are written. Then the app offers the <a href="#names">place names</a>. The capture time in the photo is not corrected. For that, see <a href="#times">Correct the capture times</a>.</li>
   </ul>
   <h3>Track files</h3>
   <ul>
@@ -237,7 +238,8 @@
     <li>If the right place is not in the list, <a href="#areas">edit the names</a>: <b>City</b>, <b>Region</b>, <b>Country</b> or <b>Country code</b>. If you change the country, change its code too.</li>
     <li>If no place is within about 30 km, for example at sea, the photo gets no names.</li>
     <li>The names are in the language of the app if they are known in it. Otherwise they are as the place itself or GeoNames writes them.</li>
-    <li>If photos that have place names get another position, the same box opens, also when you match them to a track. <b>Use these names</b> updates the names, <b>Keep old names</b> changes only the position. <b>Undo last change</b> takes back the position and the names together. Photos without place names stay without them.</li>
+    <li>While the switch <b>Place names too</b> above the map is on, as it is at first, the same box opens whenever photos get a position, also when you move them or match them to a track. <b>Use these names</b> takes the names. <b>Position only</b>, or <b>Keep old names</b> if there are some, sets only the position. <b>Undo last change</b> takes back the position and the names together.</li>
+    <li>If you switch <b>Place names too</b> off, the box opens only for photos that already have place names, because those may no longer fit. Other photos get only the position.</li>
     <li>If there is no known place near the new position, the photo keeps its saved names.</li>
   </ul>
   <p>The names are part of the app, so this works without the internet and no position is sent. They come from <a href="https://www.geonames.org">GeoNames</a> under the licence <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, and were selected and shortened for this app.</p>
@@ -303,7 +305,7 @@
     <li>the last folder, and reads its photos again, including new ones; if that takes too long, choose <b>Stop</b></li>
     <li>the folder with tracks chosen last, where <b>Match to a track folder</b> starts</li>
     <li>whether <b>Only without location</b> is on</li>
-    <li>whether <b>Photo positions</b>, <b>Selected direction</b>, <b>Other directions</b>, <b>Favorites</b> and <b>Follow photo</b> are on</li>
+    <li>whether <b>Photo positions</b>, <b>Selected direction</b>, <b>Other directions</b>, <b>Favorites</b>, <b>Follow photo</b> and <b>Place names too</b> are on</li>
     <li>the size and place of the main window and the photo window, the list and the areas next to the map</li>
     <li>the details that the list shows under the photos</li>
   </ul>

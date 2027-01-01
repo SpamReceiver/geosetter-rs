@@ -46,6 +46,9 @@
     });
   }
 
+  // Without old names there is nothing to keep.
+  const unnamed = $derived(photos.every((p) => !text(p.now)));
+
   // The box is made anew for each search, so the photos stay the same. -1 is "Do not change".
   let rows = $state(group());
 
@@ -84,7 +87,7 @@
     {#if note}<p>{note}</p>{/if}
     <div class="actions">
       <button type="button" class="help" title="F1" onclick={onhelp}>{t('Help')}</button>
-      <button type="button" onclick={() => dialog.close()}>{moved ? t('Keep old names') : t('Cancel')}</button>
+      <button type="button" onclick={() => dialog.close()}>{!moved ? t('Cancel') : unnamed ? t('Position only') : t('Keep old names')}</button>
       <button class="primary" disabled={rows.every((r) => r.choice < 0)}>{t('Use these names')}</button>
     </div>
   </form>

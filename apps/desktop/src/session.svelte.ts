@@ -14,6 +14,8 @@ function start() {
     showFavorites: false,
     /** The map zooms to the photos selected in the list. Was `follow`, which was off unless switched on. */
     zoomToSelected: true,
+    /** Photos that get a position are offered the names of that place, also if they have none yet. */
+    nameWithPosition: true,
   };
 }
 
